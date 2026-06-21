@@ -1,6 +1,9 @@
 /*
  * Copyright (c) 2019-2025, Jacques Gagnon
  * SPDX-License-Identifier: Apache-2.0
+ *
+ * Modified 2026, Pierre Cardell (bjerreman):
+ *   Per-device ACL fragment reassembly buffers for concurrent BLE connections.
  */
 
 #include <stdio.h>
