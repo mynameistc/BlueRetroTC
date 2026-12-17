@@ -38,7 +38,7 @@ jobs:
     - name: Show packaging errors as annotations
       if: failure()
       run: |
-        tail -n 40 desktop-build.log | grep -v '^\s*$' | sed 's/^/::error::/' || true
+        tail -n 9 desktop-build.log | grep -v '^\s*$' | sed 's/^/::error::/' || true
     - uses: actions/upload-artifact@v4
       with:
         name: BlueRetroTC-Config-Windows
