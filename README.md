@@ -17,6 +17,26 @@ All credit for BlueRetro goes to Jacques Gagnon (darthcloud). Each fork's commit
 
 The upstream DualSense GameCube trigger click (adaptive trigger resistance, tied to the rumble setting) is unchanged.
 
+## BlueRetroTC additions
+
+**DualSense trigger click settings.** In stock BlueRetro the click only works when rumble is on. Here it has its own settings, stored separately from the regular config so the official BlueRetro web config still works:
+- **Trigger click:** follow rumble (stock behavior, the default), always on, or off
+- **Feel:** Classic (stock resistance curve) or Snap (the DualSense "weapon" effect, which gives way at the click point like a GameCube trigger)
+- **Strength:** 1–8 (8 matches stock Classic)
+- **Click point:** per trigger, either the mapping's digital threshold (stock) or a fixed 1–99%
+
+Changes apply to connected DualSense controllers right away. On the config channel these are commands `0xC0` (read, 16-byte `struct tc_cfg`) and `0xC1` (write). See `main/adapter/tc_cfg.h`.
+
+**Config site (`webcfg/`).** A copy of darthcloud's newer web config ([BlueRetroWebCfg_Beta](https://github.com/darthcloud/BlueRetroWebCfg_Beta), Apache-2.0; source commit in `webcfg/UPSTREAM_COMMIT`) with a **DualSense Triggers** page added. Every other page works as before, with stock firmware too. `.github/workflows/webcfg.yml` publishes it to GitHub Pages when `webcfg/` changes on `main`. To turn it on, go to Settings > Pages > Source and choose "GitHub Actions". It uses Web Bluetooth, so open it in Chrome or Edge on desktop or Android.
+
+To run it locally:
+
+```
+cd webcfg
+pnpm install
+pnpm dev
+```
+
 ## Reference branches
 
 The untouched source forks are kept as branches under `forks/`, and upstream's branches are kept under `upstream/`, so you can compare against them or cherry-pick more.
