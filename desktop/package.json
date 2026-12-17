@@ -5,6 +5,11 @@
   "description": "Desktop app for configuring BlueRetroTC adapters over Bluetooth",
   "author": "mynameistc",
   "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/mynameistc/BlueRetroTC.git"
+  },
+  "homepage": "https://github.com/mynameistc/BlueRetroTC",
   "private": true,
   "main": "main.js",
   "scripts": {
@@ -20,16 +25,60 @@
   "build": {
     "appId": "io.github.mynameistc.blueretrotc",
     "productName": "BlueRetroTC Config",
-    "directories": { "output": "dist" },
-    "files": ["main.js", "preload.js", "picker.html", "picker-preload.js", "icons/icon.png", "package.json"],
-    "extraResources": [{ "from": "../webcfg/build", "to": "site" }],
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "picker.html",
+      "picker-preload.js",
+      "icons/icon.png",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "../webcfg/build",
+        "to": "site"
+      }
+    ],
     "icon": "icons/icon.png",
     "win": {
-      "target": [{ "target": "nsis", "arch": ["x64"] }, { "target": "portable", "arch": ["x64"] }],
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
       "icon": "icons/icon.ico"
     },
-    "nsis": { "oneClick": false, "allowToChangeInstallationDirectory": true, "artifactName": "BlueRetroTC-Config-Setup-${version}.exe" },
-    "portable": { "artifactName": "BlueRetroTC-Config-Portable-${version}.exe" },
-    "linux": { "target": ["dir"] }
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "artifactName": "BlueRetroTC-Config-Setup-${version}.exe"
+    },
+    "portable": {
+      "artifactName": "BlueRetroTC-Config-Portable-${version}.exe"
+    },
+    "linux": {
+      "target": [
+        "dir"
+      ]
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "mynameistc",
+        "repo": "BlueRetroTC"
+      }
+    ]
   }
 }
