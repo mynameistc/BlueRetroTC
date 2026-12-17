@@ -120,7 +120,7 @@
 			s.axes = [Math.cos(t) * 90, Math.sin(t) * 90, Math.sin(t * 2) * 60, 0, ((Math.sin(t) + 1) / 2) * 208, 150].map(Math.round);
 			const step = Math.floor(t * 2) % 8;
 			s.btns = (1 << [18, 16, 17, 19, 20, 9, 25, 30][step]) >>> 0;
-			if (s.axes[4] > 200) s.btns |= 1 << 26;
+			if (s.axes[4] > 190) s.btns |= 1 << 26;
 			live = s;
 			supported = true;
 		}, 50);
