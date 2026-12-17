@@ -14,6 +14,10 @@
 	import { urlLatestRelease } from '$lib/constants';
 	import { onMount } from 'svelte';
 	import { base } from '$app/paths';
+	import { page } from '$app/state';
+	import { onDestroy } from 'svelte';
+	import { linkSignal, signalSupported, measureSignalOn } from '$lib/tester/signal';
+	import SignalBars from '$lib/tester/SignalBars.svelte';
 
 	interface Props {
 		children?: import('svelte').Snippet;
@@ -27,7 +31,33 @@
 	let isIntentionallyDisconnecting = $state(false);
 	let cancellationToken: ICancellationToken = $state({ isCanceled: false })
 
+	/* BlueRetroTC: signal strength in the connection box. Measured right after connecting and
+	 * then every few seconds, but only on the home page: other pages talk to the adapter
+	 * themselves (firmware updates, file transfers) and two Bluetooth operations at once can
+	 * break them. The tester measures in its own loop. */
+	let measuringSignal = false;
+	const refreshSignal = async () => {
+		if (measuringSignal || !$service || $signalSupported === false) return;
+		measuringSignal = true;
+		try {
+			await measureSignalOn($service);
+		} catch (e) {
+			console.log('signal measurement failed', e);
+		}
+		measuringSignal = false;
+	};
+	const onHome = () => {
+		const p = page.url.pathname.replace(/\/+$/, '');
+		return p == base.replace(/\/+$/, '') || p == '';
+	};
+	const signalTimer = setInterval(() => {
+		if ($isFullyInitialized && !isGettingService && onHome()) refreshSignal();
+	}, 3000);
+	onDestroy(() => clearInterval(signalTimer));
+
 	const unselectDevice = () => {
+		linkSignal.set(undefined);
+		signalSupported.set(undefined);
 		if ($device?.gatt?.connected) {
 			$device.gatt.disconnect();
 		}
@@ -45,6 +75,9 @@
 			}
 			
 			isGettingService = false;
+			linkSignal.set(undefined);
+			signalSupported.set(undefined);
+			refreshSignal();
 		} catch (error) {
 			console.log('Error initializing device', error);
 			if(!cancellationToken.isCanceled) {
@@ -207,9 +240,17 @@
 											{$deviceConfig?.appVersion || '...'}
 										</div>
 									</div>
-									<div class="flex flex-row gap-1 md:justify-center">
-										<div class="font-bold">Address:</div>
-										{$deviceConfig?.bluetoothAddress || '...'}
+									<div class="flex md:flex-row md:gap-4 flex-col md:justify-center">
+										<div class="flex flex-row gap-1">
+											<div class="font-bold">Address:</div>
+											{$deviceConfig?.bluetoothAddress || '...'}
+										</div>
+										{#if $signalSupported !== false}
+											<div class="flex flex-row gap-1 items-center">
+												<div class="font-bold">Signal:</div>
+												<SignalBars rssi={$linkSignal?.conf} />
+											</div>
+										{/if}
 									</div>
 								</div>
 								<!-- </button> -->

@@ -76,6 +76,34 @@ struct tc_live {
     int16_t axes_min[TC_LIVE_AXES]; /* negative reach, as a positive number */
 } __packed;
 
+/* Link signal strength, read with config command 0xC3 after a 0xC3 write starts a
+ * measurement. Values are the most recent measurements (HCI Read RSSI), so a reading
+ * lags one poll behind. LE links (config page, Switch 2 / BLE controllers) are in dBm.
+ * Bluetooth Classic links (most controllers) are relative to the radio's "golden
+ * range": 0 means comfortably in range, negative means that many dB below it.
+ */
+#define TC_RSSI_MAGIC0 'T'
+#define TC_RSSI_MAGIC1 'R'
+#define TC_RSSI_VERSION 1
+#define TC_RSSI_PORTS 4
+
+struct tc_rssi_port {
+    uint8_t valid;
+    uint8_t ble;
+    int8_t rssi;
+    uint8_t reserved;
+} __packed;
+
+struct tc_rssi {
+    uint8_t magic[2];
+    uint8_t version;
+    uint8_t reserved;
+    uint8_t conf_valid;  /* the config page's own link (always LE, dBm) */
+    int8_t conf_rssi;
+    uint8_t reserved2[2];
+    struct tc_rssi_port port[TC_RSSI_PORTS];
+} __packed;
+
 extern struct tc_cfg tc_cfg;
 
 void tc_cfg_init(void);

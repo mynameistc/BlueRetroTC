@@ -21,6 +21,8 @@
 	import DcPhoto from '$lib/tester/DcPhoto.svelte';
 	import PcePhoto from '$lib/tester/PcePhoto.svelte';
 	import GenericPad from '$lib/tester/GenericPad.svelte';
+	import SignalBars from '$lib/tester/SignalBars.svelte';
+	import { linkSignal, signalSupported, measureSignal } from '$lib/tester/signal';
 
 	const CMD_CHRC = 7;
 	const POLL_MS = 40; /* ~25 reads a second at most; the radio is shared with the controller */
@@ -64,6 +66,7 @@
 		error = '';
 		let frames = 0;
 		let since = performance.now();
+		let lastSignal = 0;
 		try {
 			const serv = await getService();
 			const chrc = await getCharacteristic(serv, CMD_CHRC);
@@ -78,6 +81,15 @@
 				supported = true;
 				live = s;
 				frames++;
+				/* Signal strength every ~2s, in the same loop so it never overlaps a read */
+				if ($signalSupported !== false && performance.now() - lastSignal > 2000) {
+					lastSignal = performance.now();
+					try {
+						await measureSignal(chrc);
+					} catch (e) {
+						console.log('signal measurement failed', e);
+					}
+				}
 				const now = performance.now();
 				if (now - since > 1000) {
 					rate = Math.round((frames * 1000) / (now - since));
@@ -200,6 +212,11 @@
 	<div class="text-sm flex flex-wrap gap-x-6 gap-y-1">
 		<span><b>Console:</b> {systemInfo?.name ?? (live.systemId == 0 ? 'Auto-detect (not known yet)' : `#${live.systemId}`)}</span>
 		<span><b>Port {port + 1}:</b> {controllerName(live)}</span>
+		{#if running && live.connected && $signalSupported !== false}
+			<span class="inline-flex items-center gap-1"><b>Signal:</b>
+				<SignalBars rssi={$linkSignal?.ports[port]?.valid ? $linkSignal.ports[port].rssi : undefined} ble={$linkSignal?.ports[port]?.ble ?? false} />
+			</span>
+		{/if}
 		{#if running}<span><b>Updates:</b> {rate}/s</span>{/if}
 		{#if demo}<span class="badge preset-filled-warning-500">Demo data</span>{/if}
 	</div>

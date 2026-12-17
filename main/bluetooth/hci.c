@@ -15,6 +15,7 @@
 #include "l2cap.h"
 #include "mon.h"
 #include "hci.h"
+#include "att_cfg.h"
 #include "att.h"
 #include "att_hid.h"
 #include "smp.h"
@@ -217,6 +218,13 @@ static void bt_hci_q_conf(uint32_t next) {
     if (bt_config_state < ARRAY_SIZE(bt_hci_config)) {
         bt_hci_config[bt_config_state].cmd(bt_hci_config[bt_config_state].cp);
     }
+}
+
+/* BlueRetroTC: measure a link's signal; the answer goes to bt_att_cfg_rssi_complete() */
+void bt_hci_read_rssi(uint16_t handle) {
+    struct bt_hci_cp_read_rssi *read_rssi = (struct bt_hci_cp_read_rssi *)&bt_hci_pkt_tmp.cp;
+    read_rssi->handle = handle;
+    bt_hci_cmd(BT_HCI_OP_READ_RSSI, sizeof(*read_rssi));
 }
 
 static void bt_hci_cmd(uint16_t opcode, uint32_t cp_len) {
@@ -1736,6 +1744,12 @@ void bt_hci_evt_hdlr(struct bt_hci_pkt *bt_hci_evt_pkt) {
             if (status != BT_HCI_ERR_SUCCESS && status != BT_HCI_ERR_UNKNOWN_CMD) {
                 printf("# opcode: 0x%04X error: 0x%02X retry: %ld\n", cmd_complete->opcode, status, bt_hci_pkt_retry);
                 switch (cmd_complete->opcode) {
+                    case BT_HCI_OP_READ_RSSI:
+                    {
+                        struct bt_hci_rp_read_rssi *rp = (struct bt_hci_rp_read_rssi *)&bt_hci_evt_pkt->evt_data[sizeof(*cmd_complete)];
+                        bt_att_cfg_rssi_complete(rp->handle, status, 0);
+                        break;
+                    }
                     case BT_HCI_OP_READ_BD_ADDR:
                     case BT_HCI_OP_RESET:
                     case BT_HCI_OP_READ_LOCAL_FEATURES:
@@ -1792,6 +1806,12 @@ void bt_hci_evt_hdlr(struct bt_hci_pkt *bt_hci_evt_pkt) {
             }
             else {
                 switch (cmd_complete->opcode) {
+                    case BT_HCI_OP_READ_RSSI:
+                    {
+                        struct bt_hci_rp_read_rssi *rp = (struct bt_hci_rp_read_rssi *)&bt_hci_evt_pkt->evt_data[sizeof(*cmd_complete)];
+                        bt_att_cfg_rssi_complete(rp->handle, rp->status, rp->rssi);
+                        break;
+                    }
                     case BT_HCI_OP_LE_READ_BUFFER_SIZE:
                     {
                         struct bt_hci_rp_le_read_buffer_size *le_read_buffer_size = (struct bt_hci_rp_le_read_buffer_size *)&bt_hci_evt_pkt->evt_data[sizeof(*cmd_complete)];

@@ -26,4 +26,6 @@ void bt_hci_add_to_accept_list(bt_addr_le_t *le_bdaddr);
 void bt_hci_le_conn_update(struct hci_cp_le_conn_update *cp);
 void bt_hci_evt_hdlr(struct bt_hci_pkt *bt_hci_evt_pkt);
 
+void bt_hci_read_rssi(uint16_t handle);
+
 #endif /* _BT_HCI_H_ */

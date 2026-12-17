@@ -4,6 +4,7 @@
  */
 
 #include <stdio.h>
+#include <esp_timer.h>
 #include <dirent.h>
 #include <esp_ota_ops.h>
 #include <esp_system.h>
@@ -19,6 +20,7 @@
 #include "adapter/gameid.h"
 #include "adapter/tc_cfg.h"
 #include "bluetooth/hidp/ps.h"
+#include "bluetooth/hci.h"
 #include "system/manager.h"
 #include "system/fs.h"
 
@@ -47,6 +49,7 @@
 #define CFG_CMD_GET_TC_CFG 0xC0
 #define CFG_CMD_SET_TC_CFG 0xC1
 #define CFG_CMD_GET_TC_LIVE 0xC2
+#define CFG_CMD_TC_RSSI 0xC3
 
 enum {
     GATT_GRP_HDL = 0x0001,
@@ -476,6 +479,126 @@ static void bt_att_cfg_cmd_tc_live_rsp(uint16_t handle) {
     bt_att_cmd(handle, BT_ATT_OP_READ_RSP, sizeof(*live));
 }
 
+/* ---- BlueRetroTC: link signal strength ----
+ * A 0xC3 write queues one HCI Read RSSI per link (config link + each port's
+ * controller); they run one after another, each started when the previous one
+ * completes, so the controller never gets more than one at a time.
+ */
+#define TC_RSSI_LINKS (1 + TC_RSSI_PORTS)
+static struct {
+    uint16_t handle;
+    uint8_t valid;
+    int8_t rssi;
+} tc_rssi_cache[TC_RSSI_LINKS];
+static uint16_t tc_rssi_queue[TC_RSSI_LINKS];
+static uint32_t tc_rssi_q_len = 0;
+static uint32_t tc_rssi_q_pos = 0;
+static int64_t tc_rssi_started_us = 0;
+
+static void tc_rssi_next(void) {
+    if (tc_rssi_q_pos < tc_rssi_q_len) {
+        bt_hci_read_rssi(tc_rssi_queue[tc_rssi_q_pos++]);
+    }
+    else {
+        tc_rssi_q_len = 0;
+        tc_rssi_q_pos = 0;
+    }
+}
+
+static void tc_rssi_cache_set(uint16_t handle, uint8_t valid, int8_t rssi) {
+    int32_t free_idx = -1;
+    for (uint32_t i = 0; i < TC_RSSI_LINKS; i++) {
+        if (tc_rssi_cache[i].valid != 0xFF && tc_rssi_cache[i].handle == handle) {
+            tc_rssi_cache[i].valid = valid;
+            tc_rssi_cache[i].rssi = rssi;
+            return;
+        }
+        if (free_idx < 0 && tc_rssi_cache[i].valid == 0xFF) {
+            free_idx = i;
+        }
+    }
+    /* No slot for this handle yet: reuse a free one, else the oldest (slot 0) */
+    if (free_idx < 0) {
+        free_idx = 0;
+    }
+    tc_rssi_cache[free_idx].handle = handle;
+    tc_rssi_cache[free_idx].valid = valid;
+    tc_rssi_cache[free_idx].rssi = rssi;
+}
+
+static int32_t tc_rssi_cache_get(uint16_t handle, int8_t *rssi) {
+    for (uint32_t i = 0; i < TC_RSSI_LINKS; i++) {
+        if (tc_rssi_cache[i].valid == 1 && tc_rssi_cache[i].handle == handle) {
+            *rssi = tc_rssi_cache[i].rssi;
+            return 0;
+        }
+    }
+    return -1;
+}
+
+void bt_att_cfg_rssi_complete(uint16_t handle, uint8_t status, int8_t rssi) {
+    tc_rssi_cache_set(handle, status == 0 ? 1 : 0, rssi);
+    tc_rssi_next();
+}
+
+static void tc_rssi_start(void) {
+    struct bt_dev *device = NULL;
+    static uint8_t init = 0;
+
+    if (!init) {
+        for (uint32_t i = 0; i < TC_RSSI_LINKS; i++) {
+            tc_rssi_cache[i].valid = 0xFF; /* empty */
+        }
+        init = 1;
+    }
+    if (tc_rssi_q_len) {
+        if (esp_timer_get_time() - tc_rssi_started_us < 2000000) {
+            return; /* a measurement round is still running */
+        }
+        /* A measurement never answered (e.g. the link dropped): start over */
+        tc_rssi_q_len = 0;
+        tc_rssi_q_pos = 0;
+    }
+    tc_rssi_started_us = esp_timer_get_time();
+    bt_host_get_dev_conf(&device);
+    if (device && atomic_test_bit(&device->flags, BT_DEV_DEVICE_FOUND)) {
+        tc_rssi_queue[tc_rssi_q_len++] = device->acl_handle;
+    }
+    for (uint32_t i = 0; i < TC_RSSI_PORTS; i++) {
+        device = NULL;
+        bt_host_get_active_dev_from_out_idx(i, &device);
+        if (device) {
+            tc_rssi_queue[tc_rssi_q_len++] = device->acl_handle;
+        }
+    }
+    tc_rssi_next();
+}
+
+static void bt_att_cfg_cmd_tc_rssi_rsp(uint16_t handle) {
+    struct tc_rssi *r = (struct tc_rssi *)bt_hci_pkt_tmp.att_data;
+    struct bt_dev *device = NULL;
+
+    memset(r, 0, sizeof(*r));
+    r->magic[0] = TC_RSSI_MAGIC0;
+    r->magic[1] = TC_RSSI_MAGIC1;
+    r->version = TC_RSSI_VERSION;
+
+    bt_host_get_dev_conf(&device);
+    if (device && atomic_test_bit(&device->flags, BT_DEV_DEVICE_FOUND)
+            && tc_rssi_cache_get(device->acl_handle, &r->conf_rssi) == 0) {
+        r->conf_valid = 1;
+    }
+    for (uint32_t i = 0; i < TC_RSSI_PORTS; i++) {
+        device = NULL;
+        bt_host_get_active_dev_from_out_idx(i, &device);
+        if (device && tc_rssi_cache_get(device->acl_handle, &r->port[i].rssi) == 0) {
+            r->port[i].valid = 1;
+            r->port[i].ble = atomic_test_bit(&device->flags, BT_DEV_IS_BLE) ? 1 : 0;
+        }
+    }
+    bt_att_cmd(handle, BT_ATT_OP_READ_RSP, sizeof(*r));
+}
+
 static void bt_att_cfg_cmd_rd_hdlr(uint16_t handle) {
     switch (cfg_cmd) {
         case CFG_CMD_GET_ABI_VER:
@@ -504,6 +627,9 @@ static void bt_att_cfg_cmd_rd_hdlr(uint16_t handle) {
             break;
         case CFG_CMD_GET_TC_LIVE:
             bt_att_cfg_cmd_tc_live_rsp(handle);
+            break;
+        case CFG_CMD_TC_RSSI:
+            bt_att_cfg_cmd_tc_rssi_rsp(handle);
             break;
         default:
             printf("# Invalid read cfg cmd: %02X\n", cfg_cmd);
@@ -588,6 +714,9 @@ static void bt_att_cfg_cmd_wr_hdlr(struct bt_dev *device, uint8_t *data, uint32_
             break;
         case CFG_CMD_GET_TC_LIVE:
             tc_live_port = (len > 1) ? data[1] : 0;
+            break;
+        case CFG_CMD_TC_RSSI:
+            tc_rssi_start();
             break;
         case CFG_CMD_SET_TC_CFG:
             if (len > 1 && tc_cfg_set(&data[1], len - 1) == 0) {
