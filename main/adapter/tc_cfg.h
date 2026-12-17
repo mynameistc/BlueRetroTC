@@ -48,6 +48,34 @@ struct tc_cfg {
     uint8_t reserved[8];
 } __packed;
 
+/* Live view of one console port, read with config command 0xC2 <port>.
+ * This is the input after mapping, just before it is converted to the
+ * console's wire format. Buttons are the generic PAD_* bits (see the web
+ * config's btnList for what each one is on a given console); axes are
+ * centered on 0 and already scaled to that console's range, in generic
+ * direction (right and up are positive).
+ */
+#define TC_LIVE_MAGIC0 'T'
+#define TC_LIVE_MAGIC1 'L'
+#define TC_LIVE_VERSION 1
+#define TC_LIVE_AXES 6
+
+struct tc_live {
+    uint8_t magic[2];
+    uint8_t version;
+    uint8_t port;
+    uint8_t system_id;   /* WIRED_* */
+    uint8_t dev_mode;    /* out_cfg dev_mode: 0 pad, 1 pad alt, 2 kb, 3 mouse */
+    uint8_t connected;   /* a controller is assigned to this port and up */
+    uint8_t bt_type;     /* BT_* of that controller, 0xFF if none */
+    uint8_t bt_subtype;
+    uint8_t reserved[3];
+    uint32_t btns;       /* generic PAD_* bits */
+    int16_t axes[TC_LIVE_AXES];     /* LX, LY, RX, RY, LT, RT */
+    int16_t axes_max[TC_LIVE_AXES]; /* positive reach; 0 if the console has no such axis */
+    int16_t axes_min[TC_LIVE_AXES]; /* negative reach, as a positive number */
+} __packed;
+
 extern struct tc_cfg tc_cfg;
 
 void tc_cfg_init(void);

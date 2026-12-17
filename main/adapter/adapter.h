@@ -578,6 +578,7 @@ extern const uint32_t hat_to_ld_btns[16];
 extern const uint32_t generic_btns_mask[32];
 extern struct bt_adapter bt_adapter;
 extern struct wired_adapter wired_adapter;
+extern struct wired_ctrl *ctrl_output;
 
 uint32_t adapter_get_out_mask(uint8_t dev_id);
 int32_t btn_id_to_axis(uint8_t btn_id);

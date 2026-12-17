@@ -46,6 +46,7 @@
 /* BlueRetroTC extensions, outside upstream's command range */
 #define CFG_CMD_GET_TC_CFG 0xC0
 #define CFG_CMD_SET_TC_CFG 0xC1
+#define CFG_CMD_GET_TC_LIVE 0xC2
 
 enum {
     GATT_GRP_HDL = 0x0001,
@@ -97,6 +98,7 @@ static uint16_t in_cfg_offset = 0;
 static uint16_t in_cfg_id = 0;
 static uint32_t mc_offset = 0;
 static uint8_t cfg_cmd = 0;
+static uint8_t tc_live_port = 0;
 static DIR *d = NULL;
 static struct dirent *dir = NULL;
 
@@ -427,6 +429,53 @@ static void bt_att_cfg_cmd_tc_cfg_rsp(uint16_t handle) {
     bt_att_cmd(handle, BT_ATT_OP_READ_RSP, sizeof(tc_cfg));
 }
 
+static int16_t tc_clamp16(int32_t v) {
+    if (v > INT16_MAX) {
+        return INT16_MAX;
+    }
+    if (v < INT16_MIN) {
+        return INT16_MIN;
+    }
+    return (int16_t)v;
+}
+
+static void bt_att_cfg_cmd_tc_live_rsp(uint16_t handle) {
+    struct tc_live *live = (struct tc_live *)bt_hci_pkt_tmp.att_data;
+    struct bt_dev *device = NULL;
+
+    memset(live, 0, sizeof(*live));
+    live->magic[0] = TC_LIVE_MAGIC0;
+    live->magic[1] = TC_LIVE_MAGIC1;
+    live->version = TC_LIVE_VERSION;
+    live->port = tc_live_port;
+    live->system_id = wired_adapter.system_id;
+    live->bt_type = 0xFF;
+
+    if (tc_live_port < WIRED_MAX_DEV) {
+        struct wired_ctrl *out = &ctrl_output[tc_live_port];
+
+        live->dev_mode = config.out_cfg[tc_live_port].dev_mode;
+        bt_host_get_active_dev_from_out_idx(tc_live_port, &device);
+        if (device) {
+            live->connected = 1;
+            live->bt_type = device->ids.type;
+            live->bt_subtype = device->ids.subtype;
+        }
+        if (ctrl_output && wired_adapter.system_id != WIRED_AUTO) {
+            live->btns = out->btns[0].value;
+            for (uint32_t i = 0; i < TC_LIVE_AXES; i++) {
+                if (out->axes[i].meta) {
+                    live->axes[i] = tc_clamp16(out->axes[i].value);
+                    live->axes_max[i] = tc_clamp16(out->axes[i].meta->abs_max);
+                    live->axes_min[i] = tc_clamp16(out->axes[i].meta->abs_min);
+                }
+            }
+        }
+    }
+
+    bt_att_cmd(handle, BT_ATT_OP_READ_RSP, sizeof(*live));
+}
+
 static void bt_att_cfg_cmd_rd_hdlr(uint16_t handle) {
     switch (cfg_cmd) {
         case CFG_CMD_GET_ABI_VER:
@@ -452,6 +501,9 @@ static void bt_att_cfg_cmd_rd_hdlr(uint16_t handle) {
             break;
         case CFG_CMD_GET_TC_CFG:
             bt_att_cfg_cmd_tc_cfg_rsp(handle);
+            break;
+        case CFG_CMD_GET_TC_LIVE:
+            bt_att_cfg_cmd_tc_live_rsp(handle);
             break;
         default:
             printf("# Invalid read cfg cmd: %02X\n", cfg_cmd);
@@ -533,6 +585,9 @@ static void bt_att_cfg_cmd_wr_hdlr(struct bt_dev *device, uint8_t *data, uint32_
             if (d) {
                 closedir(d);
             }
+            break;
+        case CFG_CMD_GET_TC_LIVE:
+            tc_live_port = (len > 1) ? data[1] : 0;
             break;
         case CFG_CMD_SET_TC_CFG:
             if (len > 1 && tc_cfg_set(&data[1], len - 1) == 0) {

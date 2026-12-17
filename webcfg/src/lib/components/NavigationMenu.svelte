@@ -37,6 +37,13 @@
 			>
 		</li>
 		<li class="flex flex-col">
+			<a
+				onclick={onItemSelect}
+				class={classesActive('/controller/tester')}
+				href="{base}/controller/tester">Controller Tester</a
+			>
+		</li>
+		<li class="flex flex-col">
 			<a onclick={onItemSelect} class={classesActive('/controller/n64')} href="{base}/controller/n64"
 				>N64 Controller Pak</a
 			>
