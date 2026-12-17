@@ -1,0 +1,72 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8" />
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'" />
+<title>Choose your BlueRetro adapter</title>
+<style>
+	body { margin: 0; font: 14px system-ui, sans-serif; background: #1e2433; color: #e6e8ef; display: flex; flex-direction: column; height: 100vh; }
+	header { padding: 16px 18px 8px; }
+	h1 { font-size: 16px; margin: 0 0 4px; }
+	p { margin: 0; color: #a7adbd; font-size: 12px; }
+	ul { list-style: none; margin: 8px 12px; padding: 0; flex: 1; overflow-y: auto; border: 1px solid #343b4f; border-radius: 8px; }
+	li { padding: 10px 12px; cursor: pointer; border-bottom: 1px solid #2a3144; display: flex; justify-content: space-between; }
+	li:last-child { border-bottom: 0; }
+	li:hover { background: #2a3144; }
+	li.sel { background: #3a4a7a; }
+	li small { color: #8d94a8; }
+	.empty { padding: 14px; color: #a7adbd; display: flex; gap: 10px; align-items: center; }
+	.spin { width: 14px; height: 14px; border: 2px solid #5b6684; border-top-color: #9fb4ff; border-radius: 50%; animation: s 0.8s linear infinite; }
+	@keyframes s { to { transform: rotate(360deg); } }
+	footer { display: flex; justify-content: flex-end; gap: 8px; padding: 10px 12px 14px; }
+	button { font: inherit; padding: 7px 16px; border-radius: 6px; border: 1px solid #4a5370; background: #2a3144; color: #e6e8ef; cursor: pointer; }
+	button.primary { background: #6c7fd8; border-color: #6c7fd8; color: #fff; }
+	button:disabled { opacity: 0.5; cursor: default; }
+</style>
+</head>
+<body>
+<header>
+	<h1>Choose your BlueRetro adapter</h1>
+	<p>Searching for adapters. Leave controllers off so the adapter shows up.</p>
+</header>
+<ul id="list"><li class="empty"><span class="spin"></span>Searching…</li></ul>
+<footer>
+	<button id="cancel">Cancel</button>
+	<button id="connect" class="primary" disabled>Connect</button>
+</footer>
+<script>
+	const list = document.getElementById('list');
+	const connect = document.getElementById('connect');
+	let selected = null;
+	const render = (devices) => {
+		if (!devices.length) {
+			list.innerHTML = '<li class="empty"><span class="spin"></span>Searching…</li>';
+			return;
+		}
+		if (selected && !devices.some((d) => d.id === selected)) selected = null;
+		if (!selected && devices.length === 1) selected = devices[0].id;
+		list.innerHTML = '';
+		for (const d of devices) {
+			const li = document.createElement('li');
+			li.className = d.id === selected ? 'sel' : '';
+			const name = document.createElement('span');
+			name.textContent = d.name;
+			const id = document.createElement('small');
+			id.textContent = d.id;
+			li.append(name, id);
+			li.onclick = () => { selected = d.id; render(devices); };
+			li.ondblclick = () => window.picker.choose(d.id);
+			list.appendChild(li);
+		}
+		connect.disabled = !selected;
+	};
+	window.picker.onDevices(render);
+	connect.onclick = () => selected && window.picker.choose(selected);
+	document.getElementById('cancel').onclick = () => window.picker.cancel();
+	addEventListener('keydown', (e) => {
+		if (e.key === 'Escape') window.picker.cancel();
+		if (e.key === 'Enter' && selected) window.picker.choose(selected);
+	});
+</script>
+</body>
+</html>

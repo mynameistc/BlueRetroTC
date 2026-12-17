@@ -39,6 +39,15 @@ pnpm install
 pnpm dev
 ```
 
+**Desktop app (`desktop/`).** The config site as a Windows app, built with Electron. It has its own Chromium, so Web Bluetooth works without a particular browser or flags, and it has its own picker for choosing an adapter. `.github/workflows/desktop.yml` builds an installer and a portable exe whenever `webcfg/` or `desktop/` changes. Download them from the run's **BlueRetroTC-Config-Windows** artifact. To run it from a checkout:
+
+```
+cd desktop
+npm install
+npm run site
+npm start
+```
+
 ## Reference branches
 
 The untouched source forks are kept as branches under `forks/`, and upstream's branches are kept under `upstream/`, so you can compare against them or cherry-pick more.

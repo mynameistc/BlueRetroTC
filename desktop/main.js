@@ -1,0 +1,236 @@
+/*
+ * BlueRetroTC Config: the webcfg site in its own window, with Electron's built-in Chromium
+ * doing Web Bluetooth, so no browser, flags or browser quirks are involved.
+ */
+const { app, BrowserWindow, protocol, net, shell, ipcMain, Menu } = require('electron');
+const path = require('node:path');
+const fs = require('node:fs');
+const { pathToFileURL } = require('node:url');
+
+const SCHEME = 'app';
+const HOST = 'blueretrotc';
+const START_URL = `${SCHEME}://${HOST}/`;
+
+/* Web Bluetooth needs a secure context; a privileged custom scheme gives one */
+protocol.registerSchemesAsPrivileged([
+	{ scheme: SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }
+]);
+
+/* Linux keeps Web Bluetooth behind a flag; Windows and macOS have it on */
+if (process.platform === 'linux') {
+	app.commandLine.appendSwitch('enable-experimental-web-platform-features');
+}
+
+/* Packaged: resources/site. From a checkout: ../webcfg/build (run `npm run site` first). */
+const siteRoot = app.isPackaged
+	? path.join(process.resourcesPath, 'site')
+	: path.join(__dirname, '..', 'webcfg', 'build');
+
+const serveSite = () => {
+	protocol.handle(SCHEME, async (request) => {
+		const url = new URL(request.url);
+		let rel = decodeURIComponent(url.pathname);
+		let file = path.normalize(path.join(siteRoot, rel));
+		/* Never serve anything outside the site folder */
+		if (!file.startsWith(siteRoot)) {
+			return new Response('Not found', { status: 404 });
+		}
+		const candidates = [file, `${file}.html`, path.join(file, 'index.html')];
+		const hit = candidates.find((f) => fs.existsSync(f) && fs.statSync(f).isFile());
+		/* The site is a single-page app: unknown paths get its fallback page */
+		const target = hit ?? path.join(siteRoot, '404.html');
+		const res = await net.fetch(pathToFileURL(target).toString());
+		return new Response(res.body, { status: 200, headers: res.headers });
+	});
+};
+
+/* ---- Bluetooth device picker ----
+ * When the site calls navigator.bluetooth.requestDevice(), Electron emits
+ * 'select-bluetooth-device' (repeatedly, as the scan finds devices) and leaves the
+ * choice to the app. We show a small picker window and pass the choice back.
+ */
+let pickerWin = null;
+let pickerCallback = null;
+let lastDevices = [];
+
+const finishPick = (deviceId) => {
+	const cb = pickerCallback;
+	pickerCallback = null;
+	lastDevices = [];
+	if (pickerWin && !pickerWin.isDestroyed()) pickerWin.close();
+	pickerWin = null;
+	if (cb) cb(deviceId || '');
+};
+
+const openPicker = (parent) => {
+	if (pickerWin && !pickerWin.isDestroyed()) return;
+	pickerWin = new BrowserWindow({
+		parent,
+		modal: true,
+		width: 420,
+		height: 360,
+		resizable: false,
+		minimizable: false,
+		maximizable: false,
+		title: 'Choose your BlueRetro adapter',
+		backgroundColor: '#1e2433',
+		autoHideMenuBar: true,
+		webPreferences: {
+			preload: path.join(__dirname, 'picker-preload.js'),
+			contextIsolation: true,
+			nodeIntegration: false,
+			sandbox: true
+		}
+	});
+	pickerWin.loadFile(path.join(__dirname, 'picker.html'));
+	pickerWin.webContents.on('did-finish-load', () => {
+		pickerWin?.webContents.send('picker:devices', lastDevices);
+	});
+	/* Closing the window is a cancel */
+	pickerWin.on('closed', () => {
+		pickerWin = null;
+		if (pickerCallback) finishPick('');
+	});
+};
+
+ipcMain.on('picker:choose', (_e, deviceId) => finishPick(deviceId));
+ipcMain.on('picker:cancel', () => finishPick(''));
+
+const createWindow = () => {
+	const win = new BrowserWindow({
+		width: 1280,
+		height: 860,
+		minWidth: 800,
+		minHeight: 600,
+		title: 'BlueRetroTC Config',
+		backgroundColor: '#1e2433',
+		icon: path.join(__dirname, 'build', 'icon.png'),
+		autoHideMenuBar: true,
+		webPreferences: {
+			preload: path.join(__dirname, 'preload.js'),
+			contextIsolation: true,
+			nodeIntegration: false,
+			sandbox: true
+		}
+	});
+
+	win.webContents.on('select-bluetooth-device', (event, deviceList, callback) => {
+		event.preventDefault();
+		const isNewRequest = pickerCallback !== callback;
+		pickerCallback = callback;
+		lastDevices = deviceList.map((d) => ({ id: d.deviceId, name: d.deviceName || 'Unnamed device' }));
+		if (isNewRequest) openPicker(win);
+		pickerWin?.webContents.send('picker:devices', lastDevices);
+	});
+
+	/* Some Windows setups ask to confirm pairing; BlueRetro uses "just works" pairing */
+	win.webContents.session.setBluetoothPairingHandler((details, callback) => {
+		if (details.pairingKind === 'confirm') {
+			callback({ confirmed: true });
+		} else {
+			callback({ confirmed: false });
+		}
+	});
+
+	/* Links to GitHub, Discord, Wikimedia etc. open in the normal browser */
+	win.webContents.setWindowOpenHandler(({ url }) => {
+		if (/^https?:\/\//.test(url)) shell.openExternal(url);
+		return { action: 'deny' };
+	});
+	win.webContents.on('will-navigate', (event, url) => {
+		if (!url.startsWith(`${SCHEME}://`)) {
+			event.preventDefault();
+			if (/^https?:\/\//.test(url)) shell.openExternal(url);
+		}
+	});
+
+	win.loadURL(START_URL);
+	return win;
+};
+
+/* Keep the usual shortcuts (copy/paste, reload, dev tools) without showing a menu bar */
+const buildMenu = () => {
+	Menu.setApplicationMenu(
+		Menu.buildFromTemplate([
+			{ role: 'editMenu' },
+			{
+				label: 'View',
+				submenu: [
+					{ role: 'reload' },
+					{ role: 'forceReload' },
+					{ role: 'toggleDevTools' },
+					{ type: 'separator' },
+					{ role: 'resetZoom' },
+					{ role: 'zoomIn' },
+					{ role: 'zoomOut' },
+					{ type: 'separator' },
+					{ role: 'togglefullscreen' }
+				]
+			}
+		])
+	);
+};
+
+app.whenReady().then(() => {
+	if (!fs.existsSync(path.join(siteRoot, '404.html'))) {
+		console.error(`Site not found at ${siteRoot}. Run "npm run site" first.`);
+	}
+	serveSite();
+	buildMenu();
+	const win = createWindow();
+	if (process.env.BRTC_SMOKE_TEST) smokeTest(win, process.env.BRTC_SMOKE_TEST);
+	app.on('activate', () => {
+		if (BrowserWindow.getAllWindows().length === 0) createWindow();
+	});
+});
+
+/* BRTC_SMOKE_TEST=<folder>: load pages, show the picker with fake devices, save screenshots, exit.
+ * Used to check the app on machines without Bluetooth. */
+async function smokeTest(win, outDir) {
+	const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+	const shot = async (w, name) => fs.writeFileSync(path.join(outDir, name), (await w.webContents.capturePage()).toPNG());
+	fs.mkdirSync(outDir, { recursive: true });
+	const log = [];
+	try {
+		await new Promise((r) => win.webContents.once('did-finish-load', r));
+		await wait(1500);
+		await shot(win, 'home.png');
+		for (const [name, url] of [
+			['tester-gc.png', 'controller/tester?demo&view=gc'],
+			['triggers.png', 'controller/triggers'],
+			['presets.png', 'controller/presets']
+		]) {
+			await win.loadURL(START_URL + url);
+			await wait(2000);
+			await shot(win, name);
+		}
+		log.push('title: ' + win.getTitle());
+		log.push('secure: ' + (await win.webContents.executeJavaScript('window.isSecureContext')));
+		log.push('bluetooth api: ' + (await win.webContents.executeJavaScript("typeof navigator.bluetooth")));
+		log.push('desktop flag: ' + (await win.webContents.executeJavaScript('JSON.stringify(window.blueretroDesktop)')));
+		/* Picker with fake scan results, then choose the second one */
+		const chosen = new Promise((r) => (pickerCallback = r));
+		lastDevices = [];
+		openPicker(win);
+		await wait(800);
+		pickerWin.webContents.send('picker:devices', [{ id: 'AA:BB:CC:00:00:01', name: 'BlueRetro_GC' }]);
+		await wait(400);
+		lastDevices = [
+			{ id: 'AA:BB:CC:00:00:01', name: 'BlueRetro_GC' },
+			{ id: 'AA:BB:CC:00:00:02', name: 'BlueRetro_N64' }
+		];
+		pickerWin.webContents.send('picker:devices', lastDevices);
+		await wait(400);
+		await shot(pickerWin, 'picker.png');
+		await pickerWin.webContents.executeJavaScript("document.querySelectorAll('li')[1].click(); document.getElementById('connect').click();");
+		log.push('picker chose: ' + (await Promise.race([chosen, wait(3000).then(() => 'TIMEOUT')])));
+	} catch (e) {
+		log.push('ERROR ' + (e && e.stack ? e.stack : e));
+	}
+	fs.writeFileSync(path.join(outDir, 'log.txt'), log.join('\n') + '\n');
+	app.exit(0);
+}
+
+app.on('window-all-closed', () => {
+	if (process.platform !== 'darwin') app.quit();
+});

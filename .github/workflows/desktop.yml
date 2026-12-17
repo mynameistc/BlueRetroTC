@@ -1,0 +1,41 @@
+name: desktop
+# Builds the BlueRetroTC Config desktop app (Electron) for Windows: an installer and a portable exe.
+# Download them from the run's "BlueRetroTC-Config-Windows" artifact.
+on:
+  push:
+    branches: [ main ]
+    paths: [ 'webcfg/**', 'desktop/**', '.github/workflows/desktop.yml' ]
+  workflow_dispatch:
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+    - uses: actions/checkout@v4
+    - uses: pnpm/action-setup@v4
+      with:
+        version: 10.10.0
+    - uses: actions/setup-node@v4
+      with:
+        node-version: 22
+    - name: Build the config site for the app
+      working-directory: webcfg
+      run: |
+        pnpm install --frozen-lockfile
+        bash scripts/fetch-tester-art.sh
+        BASE_PATH= pnpm build
+    - name: Package the app
+      working-directory: desktop
+      env:
+        GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      run: |
+        npm ci --no-audit --no-fund
+        npx electron-builder --win --publish never
+    - uses: actions/upload-artifact@v4
+      with:
+        name: BlueRetroTC-Config-Windows
+        path: desktop/dist/*.exe
+        if-no-files-found: error

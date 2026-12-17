@@ -1,0 +1,35 @@
+{
+  "name": "blueretrotc-config",
+  "productName": "BlueRetroTC Config",
+  "version": "1.0.0",
+  "description": "Desktop app for configuring BlueRetroTC adapters over Bluetooth",
+  "author": "mynameistc",
+  "license": "Apache-2.0",
+  "private": true,
+  "main": "main.js",
+  "scripts": {
+    "site": "cd ../webcfg && bash scripts/fetch-tester-art.sh && BASE_PATH= pnpm build",
+    "start": "electron .",
+    "dist:win": "electron-builder --win",
+    "dist:linux": "electron-builder --linux dir"
+  },
+  "devDependencies": {
+    "electron": "^33.2.1",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "io.github.mynameistc.blueretrotc",
+    "productName": "BlueRetroTC Config",
+    "directories": { "output": "dist" },
+    "files": ["main.js", "preload.js", "picker.html", "picker-preload.js", "package.json"],
+    "extraResources": [{ "from": "../webcfg/build", "to": "site" }],
+    "icon": "build/icon.png",
+    "win": {
+      "target": [{ "target": "nsis", "arch": ["x64"] }, { "target": "portable", "arch": ["x64"] }],
+      "icon": "build/icon.ico"
+    },
+    "nsis": { "oneClick": false, "allowToChangeInstallationDirectory": true, "artifactName": "BlueRetroTC-Config-Setup-${version}.exe" },
+    "portable": { "artifactName": "BlueRetroTC-Config-Portable-${version}.exe" },
+    "linux": { "target": ["dir"] }
+  }
+}
