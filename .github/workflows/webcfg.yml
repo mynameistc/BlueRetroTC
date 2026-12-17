@@ -33,6 +33,8 @@ jobs:
         cache: pnpm
         cache-dependency-path: webcfg/pnpm-lock.yaml
     - run: pnpm install --frozen-lockfile
+    - name: Fetch controller photos (Wikimedia Commons, public domain)
+      run: bash scripts/fetch-tester-art.sh
     - name: Build
       run: pnpm build
       env:

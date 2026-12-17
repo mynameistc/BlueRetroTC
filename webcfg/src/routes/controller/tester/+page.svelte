@@ -17,6 +17,9 @@
 	import N64Pad from '$lib/tester/N64Pad.svelte';
 	import DcPad from '$lib/tester/DcPad.svelte';
 	import PcePad from '$lib/tester/PcePad.svelte';
+	import N64Photo from '$lib/tester/N64Photo.svelte';
+	import DcPhoto from '$lib/tester/DcPhoto.svelte';
+	import PcePhoto from '$lib/tester/PcePhoto.svelte';
 	import GenericPad from '$lib/tester/GenericPad.svelte';
 
 	const CMD_CHRC = 7;
@@ -205,15 +208,28 @@
 		{#if view == 'gc'}
 			<GcPad s={live} />
 		{:else if view == 'n64'}
-			<N64Pad s={live} />
+			<N64Photo s={live} />
 		{:else if view == 'dc'}
-			<DcPad s={live} />
+			<DcPhoto s={live} />
 		{:else if view == 'pce'}
-			<PcePad s={live} sixButton={live.devMode == 1} />
+			{#if live.devMode == 1}
+				<PcePad s={live} sixButton />
+			{:else}
+				<PcePhoto s={live} />
+			{/if}
 		{:else}
 			<GenericPad s={live} {column} />
 		{/if}
 	</div>
+
+	<p class="text-xs opacity-60">
+		Controller pictures: GameCube adapted from
+		<a class="anchor" href="https://commons.wikimedia.org/wiki/File:GCController_Layout.svg">GCController_Layout.svg</a>
+		by Alphathon (<a class="anchor" href="https://creativecommons.org/licenses/by-sa/3.0/">CC BY-SA 3.0</a>);
+		N64, Dreamcast and TurboGrafx-16 photos by
+		<a class="anchor" href="https://commons.wikimedia.org/wiki/User:Evan-Amos">Evan-Amos</a> (public domain),
+		via Wikimedia Commons. Brand logos are covered. Not affiliated with Nintendo, Sega or NEC.
+	</p>
 
 	<div class="text-sm flex flex-col gap-1 font-mono">
 		<span>Pressed: {pressedLabels.length ? pressedLabels.join(', ') : '—'}</span>
