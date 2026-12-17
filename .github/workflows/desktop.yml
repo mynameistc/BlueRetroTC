@@ -32,8 +32,13 @@ jobs:
       env:
         GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       run: |
-        npm ci --no-audit --no-fund
-        npx electron-builder --win --publish never
+        set -o pipefail
+        npm ci --no-audit --no-fund 2>&1 | tee ../desktop-build.log
+        npx electron-builder --win --publish never 2>&1 | tee -a ../desktop-build.log
+    - name: Show packaging errors as annotations
+      if: failure()
+      run: |
+        tail -n 40 desktop-build.log | grep -v '^\s*$' | sed 's/^/::error::/' || true
     - uses: actions/upload-artifact@v4
       with:
         name: BlueRetroTC-Config-Windows
