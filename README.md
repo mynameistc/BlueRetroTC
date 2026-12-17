@@ -1,88 +1,34 @@
-**This repository has been archived and is no longer under active development or maintenance.**
+# BlueRetroTC
+
+Personal working fork of [darthcloud/BlueRetro](https://github.com/darthcloud/BlueRetro), which was archived on 2025-12-14. `main` starts from upstream's final commit (`e1a9831`, "Farewell") and adds fixes gathered from community forks, mainly for GameCube internal installs.
+
+All credit for BlueRetro goes to Jacques Gagnon (darthcloud). Each fork's commits are cherry-picked with `-x`, so every commit keeps its original author and names its source.
+
+## What `main` adds on top of upstream
+
+**Switch 2 / NSO GameCube controller**
+- [RyanCopley/BlueRetro](https://github.com/RyanCopley/BlueRetro): SW2 SPI reads matched to their request (fixes the "only one NSO GC pad ever works" bug), clears the stale LE key when a link drops before HID init, unfiltered passive LE scan, per-device ACL reassembly and a longer LE timeout, a monitor heap-overflow fix, and Melee-safe combo defaults on GameCube builds.
+- [Last-Colossi/BlueRetro](https://github.com/Last-Colossi/BlueRetro) (`fix/sw2-phantom-stick-input`): fixes the phantom stick and unreliable reconnection, a longer pre-calibration timeout, implausible calibration values rejected, and a static deadzone on the NSO GC analog triggers.
+- [barrenechea/BlueRetro](https://github.com/barrenechea/BlueRetro): trigger deadzone trimmed from 9 to 8, and the usual axis pull-back applied to the NSO GC triggers.
+- [bjerreman/BlueRetro-Switch2Fix](https://github.com/bjerreman/BlueRetro-Switch2Fix): up to 4 Switch 2 controllers at once (inbound reconnects get a proper slot, plus an LE LTK request handler and re-advertising while slots are free). Where this overlapped with Ryan Copley's fixes, Ryan's version was kept.
+
+**PS5 DualSense**
+- [rpf16rj/BlueRetro](https://github.com/rpf16rj/BlueRetro) (`fix/ps-rumble-per-poll`): DualSense "vibration v2" (accurate haptics) mode instead of DS4-compatible rumble. Needs DualSense firmware 2.21 or later.
+
+The upstream DualSense GameCube trigger click (adaptive trigger resistance, tied to the rumble setting) is unchanged.
+
+## Reference branches
+
+The untouched source forks are kept as branches under `forks/`, and upstream's branches are kept under `upstream/`, so you can compare against them or cherry-pick more.
+
+## Building
+
+CI (`.github/workflows/build.yml`) runs on every push to `main` and builds every system for HW1 and HW2. Download `hw2_gamecube` (or `hw1_gamecube`) from the run's artifacts. To build locally, use ESP-IDF in the `ghcr.io/darthcloud/idf-blueretro:v5.5.0_2024-12-02` container:
 
 ```
-After 6 years working on BlueRetro, the time has come for me to move on
-and focus on my family and my real job.
-
-The code remains available as-is for reference, learning, and community use,
-but no new features, bug fixes, or pull requests will be accepted.
-
-Thank you to everyone who contributed, tested, reported issues,
-or supported the project over the years.
-Your involvement made BlueRetro what it is today.
-
-If you are looking to build upon this work, please feel free to
-fork the repository in accordance with the license.
-
-Thank you,
-Jacques Gagnon
+cp configs/hw2/gamecube sdkconfig
+BR_HW=_hw2 BR_SYS=_gamecube idf.py reconfigure build
 ```
 
-# BlueRetro
+---
 
-<p align="center"><img src="/static/PNGs/BRE_Logo_Color_Outline.png" width="600"/></p>
-<br>
-<p align="justify">BlueRetro is a multiplayer Bluetooth controllers adapter for various retro game consoles & computers. Lost or broken controllers? Reproduction too expensive? Need those rare and obscure accessories? Just use the Bluetooth devices you already got! The project is open source hardware & software under the CERN-OHL-P-2.0 & Apache-2.0 licenses respectively. It's built for the popular ESP32 chip. Wii, Switch, PS3, PS4, PS5, Xbox One, Xbox Series X|S & generic HID Bluetooth (BR/EDR & LE) devices are supported. Parallel 1P (Computers, NeoGeo, Supergun, JAMMA, Handheld, etc), Parallel 2P (Atari 2600/7800, Master System, Computers, etc), NES, PCE / TG16, Mega Drive / Genesis, SNES, CD-i, 3DO, Jaguar, Saturn, PSX, PC-FX, JVS (Arcade), Virtual Boy, N64, Dreamcast, PS2, GameCube & Wii extension are supported with simultaneous 4+ players using a single adapter.</p>
-
-## Fork notes
-
-This fork carries fixes for the Switch 2 / NSO GameCube controller and a
-GameCube-specific combo default. See the git log for detail.
-
-### GameCube builds: combo buttons differ from upstream
-
-Super Smash Bros. Melee resets a match on **L + R + A + Start**, which is exactly
-upstream's `SYS_POWER_OFF` combo, so every match reset also tells the adapter to cut
-power. GameCube builds therefore base the combos on `PAD_MQ` rather than `PAD_MM`
-(Start), and swap reset and power off onto A and B:
-
-| Combo | Action |
-| --- | --- |
-| L + R + Capture + A | System reset |
-| L + R + Capture + B | System power off |
-| L + R + Capture + X | Bluetooth pairing toggle |
-| L + R + Capture + Y + D-pad Up | Factory reset |
-| L + R + Capture + Y + D-pad Down | Deep sleep |
-
-`PAD_MQ` is the Capture button on a Switch 2 GameCube pad, the Capture button on a
-Switch Pro pad, and the touchpad click on a DS4/DualSense. **Controllers with no
-`PAD_MQ` — notably the Wii U Pro and PS3 pads — cannot satisfy the combo base and
-lose every combo on a GameCube build.** Remap `COMBO BASE 3` to another button in the
-web config to restore them. Non-GameCube builds keep the upstream defaults.
-
-## READ THIS FIRST
-* [Project documentation](https://github.com/darthcloud/BlueRetro/wiki)
-
-## Need help?
-* [Open a GitHub discussion](https://github.com/darthcloud/BlueRetro/discussions)
-
-## Makers sponsoring BlueRetro
-Buying BlueRetro adapters from these makers helps support the continued development of the BlueRetro firmware!\
-Thanks to all sponsors!
-
-* [Laser Bear Industries](https://www.laserbear.net)
-* [Humble Bazooka](https://www.humblebazooka.com)
-* [RetroOnyx](https://www.retroonyx.com/)
-* [RetroTime](https://8bitmods.com/retrotime)
-
-## Community Contribution
-* BlueRetro PS1/2 Receiver by [mi213](https://twitter.com/mi213ger): 3D printed case & PCB for building DIY PS1/2 dongle.\
-  https://github.com/Micha213/BlueRetro-PS1-2-Receiver
-* N64 BlueRetro Mount by [reventlow64](https://twitter.com/reventlow): 3d printed mount for ESP32-DevkitC for N64.\
-  https://www.prusaprinters.org/prints/90275-nintendo-64-blueretro-bluetooth-receiver-mount
-* BlueRetro Adapter Case by [Sigismond0](https://twitter.com/Sigismond0): 3d printed case for ESP32-DevkitC.\
-  https://www.prusaprinters.org/prints/116729-blueretro-bluetooth-controller-adapter-case
-* BlueRetro AIO by [pmgducati](https://github.com/pmgducati): BlueRetro Through-hole base and cable PCBs.\
-  https://github.com/pmgducati/Blue-Retro-AIO-Units
-* BlueRetro HW2 internal guides by [Nostalgic Indulgences](https://twitter.com/nosIndulgences): Internal install guides\
-  https://github.com/nostalgic-indulgences/BlueRetro_Internal_Installation
-* BlueRetro latency test by [GamingNJncos](https://twitter.com/GamingNJncos): Documentation on how to run BlueRetro latency test\
-  https://github.com/GamingNJncos/BLE-3D-Saturn-Public/tree/main/BlueRetro_Latency_Testing
-* BR4N64 by [TharathielCB](https://github.com/TharathielCB): Internal BlueRetro Flex-PCB for Nintendo 64\
-  https://github.com/TharathielCB/BR4N64
-* BlueMemCard by [ChrispyNugget](https://github.com/ChrispyNugget): Replacement PCB for PSX memory card that incorporates PicoMemcard and BlueRetro support\
-  https://github.com/ChrispyNugget/BlueMemCard
-* BlueRetro HW2 QSB for GameCube by [Arthrimus](https://github.com/Arthrimus): Internal Blueretro PCB with CurrentTrigger for GameCube\
-  https://github.com/Arthrimus/BlueRetro-HW2-GameCube
-
-<br><p align="center"><img src="https://cdn.hackaday.io/images/4560691598833898038.png" height="200"/></p>

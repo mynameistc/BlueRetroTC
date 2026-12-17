@@ -1,14 +1,14 @@
 name: build
 on:
   push:
-    branches: [ master ]
+    branches: [ master, main ]
   pull_request:
-    branches: [ master ]
+    branches: [ master, main ]
   workflow_dispatch:
 
 jobs:
   build:
-    if: ${{ (github.repository == 'darthcloud/BlueRetro') || (github.event_name == 'workflow_dispatch') }}
+    if: ${{ (github.repository == 'darthcloud/BlueRetro') || (github.repository == 'mynameistc/BlueRetroTC') || (github.event_name == 'workflow_dispatch') }}
     strategy:
       matrix:
         hw_version: [hw1, hw2]
