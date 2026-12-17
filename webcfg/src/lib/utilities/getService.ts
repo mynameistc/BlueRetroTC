@@ -4,6 +4,10 @@ import { get } from 'svelte/store';
 import { getDevice } from './getDevice';
 import { getDeviceConfiguration } from './getConfiguration';
 
+/* BlueRetroTC: remember why connecting failed so the error message can say */
+let lastError = '';
+const describe = (e: unknown) => (e instanceof Error ? `${e.name}: ${e.message}` : String(e));
+
 const getGattService = async (
     device: BluetoothDevice,
     retry: number = 0,
@@ -24,6 +28,7 @@ const getGattService = async (
             }
         } catch (error) {
             console.log('error connecting to gat service', error);
+            lastError = `GATT: ${describe(error)}`;
             if(!cancellationToken?.isCanceled) {
                 return await getGattService(device, retry + 1, cancellationToken);
             }
@@ -36,6 +41,7 @@ const getGattService = async (
 
 const getService = async (retry: number = 0, cancellationToken?: ICancellationToken): Promise<BluetoothRemoteGATTService> => {
     let dev: BluetoothDevice | undefined;
+    if (retry == 0) lastError = '';
     if (retry < maxConnectRetries && !cancellationToken?.isCanceled) {
         try {
             dev = get(device);
@@ -66,6 +72,7 @@ const getService = async (retry: number = 0, cancellationToken?: ICancellationTo
             return serv;
 
         } catch (error) {
+            if (!lastError || !dev) lastError = describe(error);
             if (dev && !cancellationToken?.isCanceled) {
                 console.log('Error trying to establish connection to GATT service retrying...', error)
                 return await getService(retry + 1, cancellationToken);
@@ -80,7 +87,7 @@ const getService = async (retry: number = 0, cancellationToken?: ICancellationTo
     device.set(undefined);
     service.set(undefined);
     if(!cancellationToken?.isCanceled) {
-        throw new Error('Max connection retries exceeded');
+        throw new Error(lastError || 'Max connection retries exceeded');
     } else {
         throw new Error('Canceled');
     }

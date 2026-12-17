@@ -48,7 +48,10 @@
 		} catch (error) {
 			console.log('Error initializing device', error);
 			if(!cancellationToken.isCanceled) {
-				toaster.error({ title: 'Error initializing connection to BlueRetro device' });
+				toaster.error({
+					title: 'Error initializing connection to BlueRetro device',
+					description: error instanceof Error ? error.message : String(error)
+				});
 			}
 			isGettingService = false;
 		}
