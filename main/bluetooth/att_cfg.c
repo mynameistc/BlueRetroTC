@@ -17,6 +17,8 @@
 #include "adapter/config.h"
 #include "adapter/memory_card.h"
 #include "adapter/gameid.h"
+#include "adapter/tc_cfg.h"
+#include "bluetooth/hidp/ps.h"
 #include "system/manager.h"
 #include "system/fs.h"
 
@@ -41,6 +43,9 @@
 #define CFG_CMD_OTA_END 0x5A
 #define CFG_CMD_OTA_START 0xA5
 #define CFG_CMD_OTA_ABORT 0xDE
+/* BlueRetroTC extensions, outside upstream's command range */
+#define CFG_CMD_GET_TC_CFG 0xC0
+#define CFG_CMD_SET_TC_CFG 0xC1
 
 enum {
     GATT_GRP_HDL = 0x0001,
@@ -416,6 +421,12 @@ static void bt_att_cmd_read_group_rsp(uint16_t handle, uint16_t start, uint16_t 
     bt_att_cmd(handle, BT_ATT_OP_READ_GROUP_RSP, len);
 }
 
+static void bt_att_cfg_cmd_tc_cfg_rsp(uint16_t handle) {
+    printf("# %s\n", __FUNCTION__);
+    memcpy(bt_hci_pkt_tmp.att_data, (void *)&tc_cfg, sizeof(tc_cfg));
+    bt_att_cmd(handle, BT_ATT_OP_READ_RSP, sizeof(tc_cfg));
+}
+
 static void bt_att_cfg_cmd_rd_hdlr(uint16_t handle) {
     switch (cfg_cmd) {
         case CFG_CMD_GET_ABI_VER:
@@ -438,6 +449,9 @@ static void bt_att_cfg_cmd_rd_hdlr(uint16_t handle) {
             break;
         case CFG_CMD_GET_FW_NAME:
             bt_att_cfg_cmd_fw_name_rsp(handle);
+            break;
+        case CFG_CMD_GET_TC_CFG:
+            bt_att_cfg_cmd_tc_cfg_rsp(handle);
             break;
         default:
             printf("# Invalid read cfg cmd: %02X\n", cfg_cmd);
@@ -519,6 +533,12 @@ static void bt_att_cfg_cmd_wr_hdlr(struct bt_dev *device, uint8_t *data, uint32_
             if (d) {
                 closedir(d);
             }
+            break;
+        case CFG_CMD_SET_TC_CFG:
+            if (len > 1 && tc_cfg_set(&data[1], len - 1) == 0) {
+                printf("# TC config updated\n");
+            }
+            bt_hid_ps5_trigger_refresh_all();
             break;
         case CFG_CMD_DEL_FILE:
         {
@@ -718,6 +738,8 @@ void bt_att_cfg_hdlr(struct bt_dev *device, struct bt_hci_pkt *bt_hci_acl_pkt, u
                 case BR_OUT_CFG_DATA_CHRC_HDL:
                     memcpy((void *)&config.out_cfg[out_cfg_id], wr_req->value, sizeof(config.out_cfg[0]));
                     config_update(config_get_src());
+                    /* BlueRetroTC: rumble on/off can change the trigger click */
+                    bt_hid_ps5_trigger_refresh_all();
                     bt_att_cmd_wr_rsp(device->acl_handle);
                     break;
                 case BR_IN_CFG_DATA_CHRC_HDL:

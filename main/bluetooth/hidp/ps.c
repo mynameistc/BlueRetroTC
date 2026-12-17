@@ -4,10 +4,12 @@
  */
 
 #include <stdio.h>
+#include <string.h>
 #include <esp32/rom/crc.h>
 #include <esp_timer.h>
 #include "adapter/adapter.h"
 #include "adapter/config.h"
+#include "adapter/tc_cfg.h"
 #include "bluetooth/host.h"
 #include "ps.h"
 
@@ -25,6 +27,69 @@ static void bt_hid_cmd_ps4_set_conf(struct bt_dev *device, void *report) {
         sizeof(bt_hci_pkt_tmp.hidp_hdr) + sizeof(*set_conf) - sizeof(set_conf->crc));
 
     bt_hid_cmd(device->acl_handle, device->intr_chan.dcid, BT_HIDP_DATA_OUT, BT_HIDP_PS4_SET_CONF, sizeof(*set_conf));
+}
+
+/* Fill one trigger's 11 effect bytes (mode + 10 params) of the 0x31 report.
+ * perc: click point as a percentage of travel, or -1 for no effect.
+ */
+static void bt_hid_ps5_trigger_effect(uint8_t *eff, int32_t perc) {
+    memset(eff, 0x00, 11);
+
+    if (perc < 0) {
+        return; /* Mode 0x00: no effect */
+    }
+    if (perc > 100) {
+        perc = 100;
+    }
+
+    if (tc_cfg.trig_profile == TC_TRIG_PROFILE_SNAP) {
+        /* "Weapon" effect: resistance from start zone to end zone, then it
+         * gives way, like the GameCube trigger's click into the digital button.
+         * Zones are 0-9 across the trigger's travel; start 2-7, end start+1-8.
+         */
+        int32_t end_zone = (perc * 9 + 50) / 100;
+        if (end_zone < 3) {
+            end_zone = 3;
+        }
+        if (end_zone > 8) {
+            end_zone = 8;
+        }
+        int32_t start_zone = end_zone - 2;
+        if (start_zone < 2) {
+            start_zone = 2;
+        }
+        uint16_t zones = (1 << start_zone) | (1 << end_zone);
+
+        eff[0] = 0x25;
+        eff[1] = zones & 0xFF;
+        eff[2] = zones >> 8;
+        eff[3] = tc_cfg.trig_strength - 1;
+    }
+    else {
+        /* Upstream's section resistance curve, with the force scaled by strength
+         * (strength 8 is exactly upstream's 0xFF).
+         */
+        uint8_t value = (perc * 255) / 100;
+        uint8_t start = (uint8_t)(0x94 * (value / 255.0));
+        uint8_t force = (uint8_t)((0xb4 - start) * (value / 255.0) + start);
+
+        eff[0] = 0x02;
+        eff[1] = start;
+        eff[2] = force;
+        eff[3] = (uint8_t)((0xFF * tc_cfg.trig_strength) / TC_TRIG_STRENGTH_MAX);
+    }
+}
+
+static int32_t bt_hid_ps5_trigger_click_enabled(struct bt_dev *device) {
+    switch (tc_cfg.trig_click_mode) {
+        case TC_TRIG_CLICK_ALWAYS:
+            return 1;
+        case TC_TRIG_CLICK_OFF:
+            return 0;
+        default:
+            return config.out_cfg[device->ids.out_idx].acc_mode == ACC_RUMBLE
+                || config.out_cfg[device->ids.out_idx].acc_mode == ACC_BOTH;
+    }
 }
 
 static void bt_hid_cmd_ps5_trigger_init(struct bt_dev *device) {
@@ -76,39 +141,48 @@ static void bt_hid_cmd_ps5_trigger_init(struct bt_dev *device) {
         perc_threshold_l = -1;
     }
 
-    uint8_t r2_start_resistance_value = (perc_threshold_r * 255) / 100;
-    uint8_t l2_start_resistance_value = (perc_threshold_l * 255) / 100;
+    /* BlueRetroTC: a fixed click point overrides the mapping */
+    if (tc_cfg.trig_pos_r != TC_TRIG_POS_FROM_MAPPING) {
+        perc_threshold_r = tc_cfg.trig_pos_r;
+    }
+    if (tc_cfg.trig_pos_l != TC_TRIG_POS_FROM_MAPPING) {
+        perc_threshold_l = tc_cfg.trig_pos_l;
+    }
 
-    uint8_t r2_trigger_start_resistance = (uint8_t)(0x94 * (r2_start_resistance_value / 255.0));
-    uint8_t r2_trigger_effect_force =
-        (uint8_t)((0xb4 - r2_trigger_start_resistance) * (r2_start_resistance_value / 255.0) + r2_trigger_start_resistance);
-
-    uint8_t l2_trigger_start_resistance = (uint8_t)(0x94 * (l2_start_resistance_value / 255.0));
-    uint8_t l2_trigger_effect_force =
-        (uint8_t)((0xb4 - l2_trigger_start_resistance) * (l2_start_resistance_value / 255.0) + l2_trigger_start_resistance);
+    /* BlueRetroTC: click turned off clears both effects */
+    if (!bt_hid_ps5_trigger_click_enabled(device)) {
+        perc_threshold_r = -1;
+        perc_threshold_l = -1;
+    }
 
     struct bt_hidp_ps5_set_conf ps5_set_conf = {
         .conf0 = 0x02,
         .cmd = 0x0c,
-        .r2_trigger_motor_mode = perc_threshold_r > -1 ? 0x02 : 0x00,
-        .r2_trigger_start_resistance = r2_trigger_start_resistance,
-        .r2_trigger_effect_force = r2_trigger_effect_force,
-        .r2_trigger_range_force = 0xff,
-        .r2_trigger_near_release_str = 0x00,
-        .r2_trigger_near_middle_str = 0x00,
-        .r2_trigger_pressed_str = 0x00,
-        .r2_trigger_actuation_freq = 0x00,
-        .l2_trigger_motor_mode = perc_threshold_l > -1 ? 0x02 : 0x00,
-        .l2_trigger_start_resistance = l2_trigger_start_resistance,
-        .l2_trigger_effect_force = l2_trigger_effect_force,
-        .l2_trigger_range_force = 0xff,
-        .l2_trigger_near_release_str = 0x00,
-        .l2_trigger_near_middle_str = 0x00,
-        .l2_trigger_pressed_str = 0x00,
-        .l2_trigger_actuation_freq = 0x00,
     };
 
+    bt_hid_ps5_trigger_effect(&ps5_set_conf.r2_trigger_motor_mode, perc_threshold_r);
+    bt_hid_ps5_trigger_effect(&ps5_set_conf.l2_trigger_motor_mode, perc_threshold_l);
+
+    printf("# %s: profile %d strength %d R %ld L %ld\n", __FUNCTION__,
+        tc_cfg.trig_profile, tc_cfg.trig_strength, perc_threshold_r, perc_threshold_l);
+
     bt_hid_cmd_ps5_set_conf(device, (void *)&ps5_set_conf);
+}
+
+/* BlueRetroTC: re-apply the trigger click to every DualSense that is up */
+void bt_hid_ps5_trigger_refresh_all(void) {
+    for (uint32_t i = 0; i < BT_MAX_DEV; i++) {
+        struct bt_dev *device = NULL;
+
+        bt_host_get_dev_from_id(i, &device);
+        if (device
+                && atomic_test_bit(&device->flags, BT_DEV_HID_INIT_DONE)
+                && device->ids.type == BT_PS
+                && device->ids.subtype == BT_PS5_DS
+                && device->ids.report_type == BT_HIDP_PS5_STATUS) {
+            bt_hid_cmd_ps5_trigger_init(device);
+        }
+    }
 }
 
 static void bt_hid_ps5_init_callback(void *arg) {
@@ -140,9 +214,8 @@ static void bt_hid_ps5_init_callback(void *arg) {
         bt_hid_cmd_ps5_set_conf(device, (void *)&ps5_clear_led);
         bt_hid_cmd_ps5_set_conf(device, (void *)&ps5_set_led);
 
-        /* Set trigger "click" haptic effect when rumble is on */
-        if (config.out_cfg[device->ids.out_idx].acc_mode == ACC_RUMBLE
-                || config.out_cfg[device->ids.out_idx].acc_mode == ACC_BOTH) {
+        /* Set trigger "click" haptic effect (BlueRetroTC: see tc_cfg) */
+        if (bt_hid_ps5_trigger_click_enabled(device)) {
             bt_hid_cmd_ps5_trigger_init(device);
         }
     }

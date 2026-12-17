@@ -19,6 +19,7 @@
 #include "adapter/adapter.h"
 #include "adapter/adapter_debug.h"
 #include "adapter/config.h"
+#include "adapter/tc_cfg.h"
 #include "bluetooth/host.h"
 #include "wired/detect.h"
 #include "wired/wired_bare.h"
@@ -111,6 +112,7 @@ static void wl_init_task(void *arg) {
     ESP_ERROR_CHECK(ret);
 
     config_init(DEFAULT_CFG);
+    tc_cfg_init();
     mc_init_mem();
 
 #ifndef CONFIG_BLUERETRO_BT_DISABLE

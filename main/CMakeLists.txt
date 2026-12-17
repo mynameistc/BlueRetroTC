@@ -2,6 +2,7 @@ set(cov_srcs
     "main.c"
     "adapter/adapter.c"
     "adapter/config.c"
+    "adapter/tc_cfg.c"
     "adapter/gameid.c"
     "adapter/hid_parser.c"
     "adapter/kb_monitor.c"
