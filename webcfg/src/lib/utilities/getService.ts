@@ -8,6 +8,18 @@ import { getDeviceConfiguration } from './getConfiguration';
 let lastError = '';
 const describe = (e: unknown) => (e instanceof Error ? `${e.name}: ${e.message}` : String(e));
 
+/* BlueRetroTC: a Bluetooth step that never answers becomes an error (and a retry) instead of
+ * "Connecting..." forever */
+const CONNECT_TIMEOUT_MS = 12000;
+const withTimeout = <T>(p: Promise<T> | undefined, label: string, ms = CONNECT_TIMEOUT_MS): Promise<T> =>
+    new Promise<T>((resolve, reject) => {
+        const t = setTimeout(() => reject(new Error(`${label} timed out after ${ms / 1000}s`)), ms);
+        Promise.resolve(p).then(
+            (v) => { clearTimeout(t); resolve(v as T); },
+            (e) => { clearTimeout(t); reject(e); }
+        );
+    });
+
 const getGattService = async (
     device: BluetoothDevice,
     retry: number = 0,
@@ -17,18 +29,23 @@ const getGattService = async (
     if (retry < maxConnectRetries && !cancellationToken?.isCanceled) {
         try {
             if (!device.gatt?.connected) {
-                console.log('Connecting to GATT Server...');
-                await device.gatt?.connect();
+                console.log(`Connecting to GATT Server on ${device.name} (${device.id}), attempt ${retry + 1}...`);
+                await withTimeout(device.gatt?.connect(), 'Bluetooth connection');
+                console.log('GATT connected');
             }
             if (device.gatt?.connected && !cancellationToken?.isCanceled) {
                 console.log('Getting BlueRetro Service...');
-                return await device.gatt.getPrimaryService(brUuid[0]);
+                const serv = await withTimeout(device.gatt.getPrimaryService(brUuid[0]), 'Finding the BlueRetro service');
+                console.log('Got BlueRetro Service');
+                return serv;
             } else if(!cancellationToken?.isCanceled) {
                 return await getGattService(device, retry + 1, cancellationToken);
             }
         } catch (error) {
             console.log('error connecting to gat service', error);
             lastError = `GATT: ${describe(error)}`;
+            /* Drop a half-open attempt so the retry starts clean */
+            try { device.gatt?.disconnect(); } catch { /* ignore */ }
             if(!cancellationToken?.isCanceled) {
                 return await getGattService(device, retry + 1, cancellationToken);
             }
@@ -48,6 +65,7 @@ const getService = async (retry: number = 0, cancellationToken?: ICancellationTo
             if (!dev) {
                 console.log('Getting device');
                 dev = await getDevice();
+                console.log(`Picked ${dev.name} (${dev.id})`);
                 device.set(dev);
             }
 
@@ -62,7 +80,9 @@ const getService = async (retry: number = 0, cancellationToken?: ICancellationTo
                 if (!serv) {
                     throw new Error('Unable to connect to the GATT service');
                 }
-                const config = await getDeviceConfiguration(serv);
+                console.log('Reading adapter configuration...');
+                const config = await withTimeout(getDeviceConfiguration(serv), 'Reading the adapter configuration', 20000);
+                console.log('Adapter configuration read', config);
                 deviceConfig.set(config);
                 service.set(serv);
                 return serv;

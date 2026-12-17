@@ -52,8 +52,18 @@ const serveSite = () => {
 let pickerWin = null;
 let pickerCallback = null;
 let lastDevices = [];
+let mainWin = null;
+
+/* Mirror app-side Bluetooth events into the page's console (F12), next to the site's own logs */
+const appLog = (msg) => {
+	console.log(msg);
+	if (mainWin && !mainWin.isDestroyed()) {
+		mainWin.webContents.executeJavaScript(`console.log(${JSON.stringify('[app] ' + msg)})`).catch(() => {});
+	}
+};
 
 const finishPick = (deviceId) => {
+	appLog(deviceId ? `picker: connecting to ${deviceId}` : 'picker: cancelled');
 	const cb = pickerCallback;
 	pickerCallback = null;
 	lastDevices = [];
@@ -119,12 +129,14 @@ const createWindow = () => {
 		const isNewRequest = pickerCallback !== callback;
 		pickerCallback = callback;
 		lastDevices = deviceList.map((d) => ({ id: d.deviceId, name: d.deviceName || 'Unnamed device' }));
+		if (isNewRequest && !pickerWin) appLog('picker: scan started');
 		if (isNewRequest) openPicker(win);
 		pickerWin?.webContents.send('picker:devices', lastDevices);
 	});
 
 	/* Some Windows setups ask to confirm pairing; BlueRetro uses "just works" pairing */
 	win.webContents.session.setBluetoothPairingHandler((details, callback) => {
+		appLog(`pairing requested: ${details.pairingKind} for ${details.deviceId}`);
 		if (details.pairingKind === 'confirm') {
 			callback({ confirmed: true });
 		} else {
@@ -145,6 +157,7 @@ const createWindow = () => {
 	});
 
 	win.loadURL(START_URL);
+	mainWin = win;
 	return win;
 };
 
@@ -159,6 +172,11 @@ const buildMenu = () => {
 					{ role: 'reload' },
 					{ role: 'forceReload' },
 					{ role: 'toggleDevTools' },
+					{
+						label: 'Developer Tools (F12)',
+						accelerator: 'F12',
+						click: (_item, w) => w?.webContents.toggleDevTools()
+					},
 					{ type: 'separator' },
 					{ role: 'resetZoom' },
 					{ role: 'zoomIn' },
