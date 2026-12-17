@@ -104,7 +104,7 @@ const createWindow = () => {
 		minHeight: 600,
 		title: 'BlueRetroTC Config',
 		backgroundColor: '#1e2433',
-		icon: path.join(__dirname, 'build', 'icon.png'),
+		icon: path.join(__dirname, 'icons', 'icon.png'),
 		autoHideMenuBar: true,
 		webPreferences: {
 			preload: path.join(__dirname, 'preload.js'),

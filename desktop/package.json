@@ -21,12 +21,12 @@
     "appId": "io.github.mynameistc.blueretrotc",
     "productName": "BlueRetroTC Config",
     "directories": { "output": "dist" },
-    "files": ["main.js", "preload.js", "picker.html", "picker-preload.js", "package.json"],
+    "files": ["main.js", "preload.js", "picker.html", "picker-preload.js", "icons/icon.png", "package.json"],
     "extraResources": [{ "from": "../webcfg/build", "to": "site" }],
-    "icon": "build/icon.png",
+    "icon": "icons/icon.png",
     "win": {
       "target": [{ "target": "nsis", "arch": ["x64"] }, { "target": "portable", "arch": ["x64"] }],
-      "icon": "build/icon.ico"
+      "icon": "icons/icon.ico"
     },
     "nsis": { "oneClick": false, "allowToChangeInstallationDirectory": true, "artifactName": "BlueRetroTC-Config-Setup-${version}.exe" },
     "portable": { "artifactName": "BlueRetroTC-Config-Portable-${version}.exe" },
