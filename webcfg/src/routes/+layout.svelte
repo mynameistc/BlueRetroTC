@@ -18,6 +18,7 @@
 	import { onDestroy } from 'svelte';
 	import { linkSignal, signalSupported, measureSignalOn } from '$lib/tester/signal';
 	import SignalBars from '$lib/tester/SignalBars.svelte';
+	import { hardwareInfo } from '$lib/tester/hardware';
 
 	interface Props {
 		children?: import('svelte').Snippet;
@@ -35,6 +36,7 @@
 	 * then every few seconds, but only on the home page: other pages talk to the adapter
 	 * themselves (firmware updates, file transfers) and two Bluetooth operations at once can
 	 * break them. The tester measures in its own loop. */
+	const hw = $derived(hardwareInfo($deviceConfig?.appName, $deviceConfig?.appVersion));
 	let measuringSignal = false;
 	const refreshSignal = async () => {
 		if (measuringSignal || !$service || $signalSupported === false) return;
@@ -239,6 +241,12 @@
 											<div class="font-bold">Version:</div>
 											{$deviceConfig?.appVersion || '...'}
 										</div>
+										{#if hw.hw}
+											<div class="flex flex-row gap-1">
+												<div class="font-bold">Hardware:</div>
+												{hw.hw}{hw.system ? ` · ${hw.system} build` : ''}
+											</div>
+										{/if}
 									</div>
 									<div class="flex md:flex-row md:gap-4 flex-col md:justify-center">
 										<div class="flex flex-row gap-1">
