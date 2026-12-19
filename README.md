@@ -50,6 +50,10 @@ npm run site
 npm start
 ```
 
+## Releases
+
+Finished builds are on the repo's **Releases** page: a flashable `.bin` for every system on HW1 and HW2, full zips with the bootloader files for USB flashing, and the Windows desktop app (installer and portable). To publish a new release, change the version in `RELEASE_VERSION` (e.g. `1.0.1`) and push to `main`, or run the **release** workflow from the Actions tab. `.github/workflows/release.yml` builds everything and tags it `v<version>`.
+
 ## Reference branches
 
 The untouched source forks are kept as branches under `forks/`, and upstream's branches are kept under `upstream/`, so you can compare against them or cherry-pick more.

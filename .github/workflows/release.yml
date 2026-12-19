@@ -1,0 +1,164 @@
+name: release
+# Builds every firmware (HW1 + HW2) and the Windows desktop app, then publishes them as a
+# GitHub Release tagged v<RELEASE_VERSION>.
+#
+# To make a release: change the version in RELEASE_VERSION and push to main,
+# or run this workflow from the Actions tab (it uses the version in RELEASE_VERSION).
+on:
+  push:
+    branches: [ main ]
+    paths: [ 'RELEASE_VERSION' ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      tag: ${{ steps.v.outputs.tag }}
+    steps:
+    - uses: actions/checkout@v4
+    - id: v
+      run: |
+        version="$(tr -d ' \r\n' < RELEASE_VERSION)"
+        if ! echo "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+          echo "::error::RELEASE_VERSION must look like 1.2.3, got '$version'"
+          exit 1
+        fi
+        echo "version=$version" >> "$GITHUB_OUTPUT"
+        echo "tag=v$version" >> "$GITHUB_OUTPUT"
+
+  firmware:
+    needs: version
+    strategy:
+      fail-fast: false
+      matrix:
+        hw_version: [hw1, hw2]
+        br_config:
+          [3do, cdi, dreamcast, gamecube, gbahd, genesis, jaguar, jvs_arcade, n64, nes,
+          parallel_1p, parallel_1p_3v3, parallel_2p, parallel_2p_3v3, pc_engine, pcfx,
+          playstation, saturn, snes, universal, virtualboy, wii_extension]
+    runs-on: ubuntu-latest
+    container:
+      image: ghcr.io/darthcloud/idf-blueretro:v5.5.0_2024-12-02
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        submodules: recursive
+    - name: Build with ESP-IDF
+      shell: bash
+      run: |
+        . $IDF_PATH/export.sh
+        rm -fr build
+        echo "${{ needs.version.outputs.tag }}-tc ${{ matrix.hw_version }} ${{ matrix.br_config }}" | cut -c -31 > version.txt
+        cat version.txt
+        cp configs/${{ matrix.hw_version }}/${{ matrix.br_config }} sdkconfig
+        BR_HW=_${{ matrix.hw_version }} BR_SYS=_${{ matrix.br_config }} idf.py reconfigure build
+    - name: Collect files
+      shell: bash
+      run: |
+        d=out/${{ matrix.hw_version }}_${{ matrix.br_config }}
+        mkdir -p "$d"
+        cp build/BlueRetro_${{ matrix.hw_version }}_${{ matrix.br_config }}.bin "$d/"
+        cp build/bootloader/bootloader.bin build/partition_table/partition-table.bin build/ota_data_initial.bin "$d/"
+    - uses: actions/upload-artifact@v4
+      with:
+        name: fw_${{ matrix.hw_version }}_${{ matrix.br_config }}
+        path: out/
+        if-no-files-found: error
+
+  desktop:
+    needs: version
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+    - uses: actions/checkout@v4
+    - uses: pnpm/action-setup@v4
+      with:
+        version: 10.10.0
+    - uses: actions/setup-node@v4
+      with:
+        node-version: 22
+    - name: Build the config site for the app
+      working-directory: webcfg
+      run: |
+        pnpm install --frozen-lockfile
+        bash scripts/fetch-tester-art.sh
+        BASE_PATH= pnpm build
+    - name: Package the app
+      working-directory: desktop
+      env:
+        GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      run: |
+        npm ci --no-audit --no-fund
+        npm version "${{ needs.version.outputs.version }}" --no-git-tag-version --allow-same-version
+        npx electron-builder --win --publish never
+    - uses: actions/upload-artifact@v4
+      with:
+        name: desktop
+        path: desktop/dist/*.exe
+        if-no-files-found: error
+
+  publish:
+    needs: [version, firmware, desktop]
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v4
+    - uses: actions/download-artifact@v4
+      with:
+        path: artifacts
+    - name: Arrange release files
+      run: |
+        tag="${{ needs.version.outputs.tag }}"
+        mkdir -p release fw
+        # Every firmware folder (bin + bootloader files) ends up in fw/<hw>_<system>/
+        for d in artifacts/fw_*; do cp -r "$d"/* fw/; done
+        # One flashable .bin per system, for the config site's Update page
+        for d in fw/*/; do
+          name="$(basename "$d")"
+          cp "$d/BlueRetro_${name}.bin" "release/BlueRetroTC_${tag}_${name}.bin"
+        done
+        # Full zips per hardware (all systems, with bootloader/partition files for USB flashing)
+        for hw in hw1 hw2; do
+          (cd fw && zip -qr "../release/BlueRetroTC_${tag}_${hw}_full.zip" ${hw}_*)
+        done
+        cp artifacts/desktop/*.exe release/
+        ls -la release
+    - name: Write release notes
+      run: |
+        tag="${{ needs.version.outputs.tag }}"
+        cat > notes.md <<EOF
+        BlueRetroTC ${tag}: firmware for every system (HW1 and HW2) and the Windows config app.
+
+        ### Desktop app
+        - \`BlueRetroTC-Config-Setup-${{ needs.version.outputs.version }}.exe\`: installer
+        - \`BlueRetroTC-Config-Portable-${{ needs.version.outputs.version }}.exe\`: runs without installing
+
+        Windows may warn that the app is unrecognized (it isn't code-signed): choose **More info, Run anyway**.
+
+        ### Firmware
+        Pick the \`.bin\` for your hardware and system, for example \`BlueRetroTC_${tag}_hw2_gamecube.bin\`, and flash it from **System, Update** in the app or on the [config site](https://mynameistc.github.io/BlueRetroTC/). The app shows your adapter's hardware version once connected.
+
+        The \`_full.zip\` files hold every system with the bootloader and partition files, for flashing over USB.
+
+        ### Changes
+        EOF
+        sed -i 's/^        //' notes.md
+    - uses: softprops/action-gh-release@v2
+      with:
+        tag_name: ${{ needs.version.outputs.tag }}
+        target_commitish: ${{ github.sha }}
+        name: BlueRetroTC ${{ needs.version.outputs.tag }}
+        body_path: notes.md
+        generate_release_notes: true
+        files: release/*
+        fail_on_unmatched_files: true
