@@ -113,6 +113,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
     - uses: actions/checkout@v4
+      with:
+        fetch-depth: 0
     - uses: actions/download-artifact@v4
       with:
         path: artifacts
@@ -153,12 +155,18 @@ jobs:
         ### Changes
         EOF
         sed -i 's/^        //' notes.md
+        # Commits since the previous release tag (GitHub's own notes only list pull requests)
+        prev="$(git tag --list 'v*' --sort=-v:refname | grep -vx "$tag" | head -n1 || true)"
+        if [ -n "$prev" ]; then
+          git log --no-merges --pretty='- %s' "$prev..HEAD" >> notes.md
+        else
+          echo "- First release" >> notes.md
+        fi
     - uses: softprops/action-gh-release@v2
       with:
         tag_name: ${{ needs.version.outputs.tag }}
         target_commitish: ${{ github.sha }}
         name: BlueRetroTC ${{ needs.version.outputs.tag }}
         body_path: notes.md
-        generate_release_notes: true
         files: release/*
         fail_on_unmatched_files: true
