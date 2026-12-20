@@ -137,6 +137,22 @@ static void bt_l2cap_cmd_conn_param_rsp(uint16_t handle, uint8_t ident, uint16_t
     bt_l2cap_cmd(handle, BT_L2CAP_CID_LE_SIG, BT_L2CAP_CONN_PARAM_RSP, ident, sizeof(*conn_param_rsp));
 }
 
+/* BlueRetroTC: ask the central (e.g. the PC running the config page) for faster
+ * connection events. Intervals are in 1.25 ms units, timeout in 10 ms units.
+ * The central may accept or ignore it. */
+void bt_l2cap_cmd_le_conn_param_req(uint16_t handle, uint16_t min_interval, uint16_t max_interval,
+        uint16_t latency, uint16_t timeout) {
+    static uint8_t ident = 0x80;
+    struct bt_l2cap_conn_param_req *req = (struct bt_l2cap_conn_param_req *)bt_hci_pkt_tmp.sig_data;
+
+    req->min_interval = min_interval;
+    req->max_interval = max_interval;
+    req->latency = latency;
+    req->timeout = timeout;
+
+    bt_l2cap_cmd(handle, BT_L2CAP_CID_LE_SIG, BT_L2CAP_CONN_PARAM_REQ, ident++, sizeof(*req));
+}
+
 void bt_l2cap_init_dev_scid(struct bt_dev *device) {
     device->sdp_rx_chan.scid = device->ids.id | BT_HOST_SDP_RX_CHAN;
     device->sdp_tx_chan.scid = device->ids.id | BT_HOST_SDP_TX_CHAN;

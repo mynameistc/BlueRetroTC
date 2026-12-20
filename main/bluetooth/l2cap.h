@@ -16,5 +16,7 @@ void bt_l2cap_cmd_hid_ctrl_disconn_req(void *bt_dev);
 void bt_l2cap_cmd_hid_intr_disconn_req(void *bt_dev);
 void bt_l2cap_sig_hdlr(struct bt_dev *device, struct bt_hci_pkt *bt_hci_acl_pkt);
 void bt_l2cap_le_sig_hdlr(struct bt_dev *device, struct bt_hci_pkt *bt_hci_acl_pkt, uint32_t len);
+void bt_l2cap_cmd_le_conn_param_req(uint16_t handle, uint16_t min_interval, uint16_t max_interval,
+        uint16_t latency, uint16_t timeout);
 
 #endif /* _BT_L2CAP_H_ */

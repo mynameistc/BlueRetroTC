@@ -104,6 +104,21 @@ struct tc_rssi {
     struct tc_rssi_port port[TC_RSSI_PORTS];
 } __packed;
 
+/* Firmware update progress, read with config command 0xC4. The site uses it to
+ * check that every byte sent without acknowledgement actually arrived. */
+#define TC_OTA_MAGIC0 'T'
+#define TC_OTA_MAGIC1 'O'
+#define TC_OTA_VERSION 1
+
+struct tc_ota_status {
+    uint8_t magic[2];
+    uint8_t version;
+    uint8_t active;     /* an update is open */
+    uint8_t error;      /* a write to flash failed */
+    uint8_t reserved[3];
+    uint32_t received;  /* bytes written so far */
+} __packed;
+
 extern struct tc_cfg tc_cfg;
 
 void tc_cfg_init(void);

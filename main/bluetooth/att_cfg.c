@@ -21,6 +21,7 @@
 #include "adapter/tc_cfg.h"
 #include "bluetooth/hidp/ps.h"
 #include "bluetooth/hci.h"
+#include "bluetooth/l2cap.h"
 #include "system/manager.h"
 #include "system/fs.h"
 
@@ -50,6 +51,7 @@
 #define CFG_CMD_SET_TC_CFG 0xC1
 #define CFG_CMD_GET_TC_LIVE 0xC2
 #define CFG_CMD_TC_RSSI 0xC3
+#define CFG_CMD_TC_OTA_STATUS 0xC4
 
 enum {
     GATT_GRP_HDL = 0x0001,
@@ -95,6 +97,22 @@ static uint8_t br_grp_base_uuid[] = {0x00, 0x9a, 0x79, 0x76, 0xa1, 0x2f, 0x4b, 0
 
 static uint16_t mtu = 23;
 static esp_ota_handle_t ota_hdl = 0;
+/* BlueRetroTC: update progress, so streamed (unacknowledged) writes can be checked */
+static uint32_t tc_ota_received = 0;
+static uint8_t tc_ota_error = 0;
+
+static void tc_ota_write(const uint8_t *data, uint32_t len) {
+    if (!ota_hdl) {
+        tc_ota_error = 1;
+        return;
+    }
+    if (esp_ota_write(ota_hdl, data, len) == ESP_OK) {
+        tc_ota_received += len;
+    }
+    else {
+        tc_ota_error = 1;
+    }
+}
 static const esp_partition_t *update_partition = NULL;
 static uint16_t out_cfg_id = 0;
 static uint16_t in_cfg_offset = 0;
@@ -184,9 +202,12 @@ static void bt_att_cmd_blueretro_char_read_type_rsp(uint16_t handle, uint16_t st
             break;
         case BR_OUT_CFG_CTRL_CHRC_HDL:
         case BR_IN_CFG_CTRL_CHRC_HDL:
-        case BR_OTA_FW_DATA_CHRC_HDL:
         case BR_MC_CTRL_CHRC_HDL:
             *data++ = BT_GATT_CHRC_WRITE;
+            break;
+        case BR_OTA_FW_DATA_CHRC_HDL:
+            /* BlueRetroTC: also accept streamed writes for faster updates */
+            *data++ = BT_GATT_CHRC_WRITE | BT_GATT_CHRC_WRITE_WITHOUT_RESP;
             break;
         default:
             *data++ = BT_GATT_CHRC_READ | BT_GATT_CHRC_WRITE;
@@ -599,6 +620,19 @@ static void bt_att_cfg_cmd_tc_rssi_rsp(uint16_t handle) {
     bt_att_cmd(handle, BT_ATT_OP_READ_RSP, sizeof(*r));
 }
 
+static void bt_att_cfg_cmd_tc_ota_status_rsp(uint16_t handle) {
+    struct tc_ota_status *st = (struct tc_ota_status *)bt_hci_pkt_tmp.att_data;
+
+    memset(st, 0, sizeof(*st));
+    st->magic[0] = TC_OTA_MAGIC0;
+    st->magic[1] = TC_OTA_MAGIC1;
+    st->version = TC_OTA_VERSION;
+    st->active = ota_hdl ? 1 : 0;
+    st->error = tc_ota_error;
+    st->received = tc_ota_received;
+    bt_att_cmd(handle, BT_ATT_OP_READ_RSP, sizeof(*st));
+}
+
 static void bt_att_cfg_cmd_rd_hdlr(uint16_t handle) {
     switch (cfg_cmd) {
         case CFG_CMD_GET_ABI_VER:
@@ -631,6 +665,9 @@ static void bt_att_cfg_cmd_rd_hdlr(uint16_t handle) {
         case CFG_CMD_TC_RSSI:
             bt_att_cfg_cmd_tc_rssi_rsp(handle);
             break;
+        case CFG_CMD_TC_OTA_STATUS:
+            bt_att_cfg_cmd_tc_ota_status_rsp(handle);
+            break;
         default:
             printf("# Invalid read cfg cmd: %02X\n", cfg_cmd);
             bt_att_cfg_cmd_abi_ver_rsp(handle);
@@ -654,8 +691,22 @@ static void bt_att_cfg_cmd_wr_hdlr(struct bt_dev *device, uint8_t *data, uint32_
             config_update(GAMEID_CFG);
             break;
         case CFG_CMD_OTA_START:
+        {
+            /* BlueRetroTC: the site may append the image size (u32 LE) so only the
+             * needed flash is erased; stock sites send the command byte alone. */
+            size_t image_size = OTA_SIZE_UNKNOWN;
+            if (len >= 5) {
+                image_size = data[1] | (data[2] << 8) | (data[3] << 16) | ((uint32_t)data[4] << 24);
+            }
+            tc_ota_received = 0;
+            tc_ota_error = 0;
+            /* Ask the PC for 7.5-15 ms connection events while the image transfers */
+            bt_l2cap_cmd_le_conn_param_req(device->acl_handle, 6, 12, 0, 400);
             update_partition = esp_ota_get_next_update_partition(NULL);
-            if (esp_ota_begin(update_partition, OTA_SIZE_UNKNOWN, &ota_hdl) == 0) {
+            if (image_size != OTA_SIZE_UNKNOWN && update_partition && image_size > update_partition->size) {
+                image_size = OTA_SIZE_UNKNOWN;
+            }
+            if (esp_ota_begin(update_partition, image_size, &ota_hdl) == 0) {
                 printf("# OTA FW Update started...\n");
             }
             else {
@@ -664,6 +715,7 @@ static void bt_att_cfg_cmd_wr_hdlr(struct bt_dev *device, uint8_t *data, uint32_
                 printf("# OTA FW Update start fail\n");
             }
             break;
+        }
         case CFG_CMD_OTA_END:
             if (esp_ota_end(ota_hdl) == 0) {
                 if (esp_ota_set_boot_partition(update_partition) == 0) {
@@ -717,6 +769,8 @@ static void bt_att_cfg_cmd_wr_hdlr(struct bt_dev *device, uint8_t *data, uint32_
             break;
         case CFG_CMD_TC_RSSI:
             tc_rssi_start();
+            break;
+        case CFG_CMD_TC_OTA_STATUS:
             break;
         case CFG_CMD_SET_TC_CFG:
             if (len > 1 && tc_cfg_set(&data[1], len - 1) == 0) {
@@ -899,6 +953,18 @@ void bt_att_cfg_hdlr(struct bt_dev *device, struct bt_hci_pkt *bt_hci_acl_pkt, u
             }
             break;
         }
+        case BT_ATT_OP_WRITE_CMD:
+        {
+            /* BlueRetroTC: streamed firmware data, no response. Anything else is ignored,
+             * as a write command must never be answered. */
+            struct bt_att_write_req *wr_cmd = (struct bt_att_write_req *)bt_hci_acl_pkt->att_data;
+            uint32_t att_len = len - (BT_HCI_H4_HDR_SIZE + BT_HCI_ACL_HDR_SIZE + sizeof(struct bt_l2cap_hdr) + sizeof(struct bt_att_hdr));
+            uint32_t data_len = att_len - sizeof(wr_cmd->handle);
+            if (wr_cmd->handle == BR_OTA_FW_DATA_CHRC_HDL) {
+                tc_ota_write(wr_cmd->value, data_len);
+            }
+            break;
+        }
         case BT_ATT_OP_WRITE_REQ:
         {
             struct bt_att_write_req *wr_req = (struct bt_att_write_req *)bt_hci_acl_pkt->att_data;
@@ -944,7 +1010,7 @@ void bt_att_cfg_hdlr(struct bt_dev *device, struct bt_hci_pkt *bt_hci_acl_pkt, u
                     bt_att_cfg_cmd_wr_hdlr(device, wr_req->value, data_len);
                     break;
                 case BR_OTA_FW_DATA_CHRC_HDL:
-                    esp_ota_write(ota_hdl, wr_req->value, data_len);
+                    tc_ota_write(wr_req->value, data_len);
                     bt_att_cmd_wr_rsp(device->acl_handle);
                     break;
                 case BR_MC_CTRL_CHRC_HDL:
@@ -974,7 +1040,7 @@ void bt_att_cfg_hdlr(struct bt_dev *device, struct bt_hci_pkt *bt_hci_acl_pkt, u
                     bt_att_cmd_prep_wr_rsp(device->acl_handle, bt_hci_acl_pkt->att_data, att_len);
                     break;
                 case BR_OTA_FW_DATA_CHRC_HDL:
-                    esp_ota_write(ota_hdl, prep_wr_req->value, data_len);
+                    tc_ota_write(prep_wr_req->value, data_len);
                     bt_att_cmd_prep_wr_rsp(device->acl_handle, bt_hci_acl_pkt->att_data, att_len);
                     break;
                 case BR_MC_DATA_CHRC_HDL:

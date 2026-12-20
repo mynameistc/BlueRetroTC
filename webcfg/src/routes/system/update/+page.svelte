@@ -7,6 +7,7 @@
 	} from '$lib/constants';
 	import { device, deviceConfig, service, isFullyInitialized, latestVersion, firmwareUpdating } from '$lib/stores';
 	import { onDestroy } from 'svelte';
+	import { otaUpdate } from '$lib/ota/otaUpdate';
 	import { page } from '$app/state';
 	import { FileUpload } from '@skeletonlabs/skeleton-svelte';
 	import { toaster, getService, getCharacteristic } from '$lib/utilities';
@@ -48,47 +49,34 @@
 
 	$effect(() => console.log({ isHw2 }));
 
-	const otaWriteFwRecursive = async (
-		chrc: BluetoothRemoteGATTCharacteristic,
-		data: ArrayBuffer,
-		offset: number
-	) => {
-		if (isCanceling) {
-			isCanceling = false;
-			isDoingSomething = false;
-			throw new Error('Cancelled');
-		}
-		progress = Math.round((offset / data.byteLength) * 100);
-		var tmpViewSize = data.byteLength - offset;
-		if (tmpViewSize > mtu) {
-			tmpViewSize = mtu;
-		}
-		var tmpView = new DataView(data, offset, tmpViewSize);
-		await chrc.writeValue(tmpView);
-		offset += Number(mtu);
-		if (offset < data.byteLength) {
-			await otaWriteFwRecursive(chrc, data, offset);
-		}
-	};
+	/* BlueRetroTC: fast streamed update with verification, falling back to the stock way.
+	 * The logic lives in $lib/ota/otaUpdate.ts so it can be tested against a simulated adapter. */
+	let speedKBs = $state(0);
+	let mode: 'fast' | 'compatible' | undefined = $state();
 
 	const otaWriteFirmware = async (service: BluetoothRemoteGATTService, data: ArrayBuffer) : Promise<boolean> => {
-		const cmd = new Uint8Array([cfg_cmd_ota_start]);
-		let characteristics: BluetoothRemoteGATTCharacteristic | undefined = undefined;
-
+		speedKBs = 0;
+		mode = undefined;
 		try {
-			characteristics = await getCharacteristic(service, 7);
-			/* BlueRetroTC: wait for the adapter to accept "start" before sending data */
-			await characteristics.writeValue(cmd);
-			const chrc = await getCharacteristic(service, 8);
-			await otaWriteFwRecursive(chrc, data, 0);
-			cmd[0] = cfg_cmd_ota_end;
-			await characteristics.writeValue(cmd);
-
+			const cmdChrc = await getCharacteristic(service, 7);
+			const dataChrc = await getCharacteristic(service, 8);
+			const used = await otaUpdate(cmdChrc, dataChrc, data, Number(mtu), {
+				onProgress: (p) => (progress = p),
+				onSpeed: (k) => (speedKBs = k),
+				onMode: (m) => { mode = m; speedKBs = 0; },
+				onFallback: (reason) => {
+					console.log('Fast update failed, retrying in compatibility mode:', reason);
+					toaster.info({ title: 'Fast update hit a problem', description: 'Retrying the careful way. Nothing was lost.' });
+				},
+				isCanceled: () => isCanceling
+			});
+			console.log(`Firmware written (${used} mode)`);
 			return true;
-		} catch ( e ){
-			cmd[0] = cfg_cmd_ota_abort;
-			characteristics?.writeValue(cmd);
+		} catch (e) {
+			console.log('Firmware update failed', e);
 			return false;
+		} finally {
+			isCanceling = false;
 		}
 	};
 
@@ -209,8 +197,8 @@
 </div>
 {#if isDoingSomething}
 	<div class="card preset-outlined-warning-500 p-4 mt-4">
-		<b>Updating firmware: {progress}%.</b> Stay on this page and keep the adapter powered until it finishes.
-		Other pages are locked until then.
+		<b>Updating firmware: {progress}%</b>{#if speedKBs} · {speedKBs} KB/s{/if}{#if mode == 'compatible'} · compatibility mode{/if}.
+		Stay on this page and keep the adapter powered until it finishes. Other pages are locked until then.
 	</div>
 {/if}
 <ActivityProgress max={100} onCancelClick={cancelClick} {progress} {isDoingSomething} labelText="Updating..." />
