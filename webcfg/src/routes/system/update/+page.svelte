@@ -5,7 +5,9 @@
 		cfg_cmd_ota_start,
 		mtu,
 	} from '$lib/constants';
-	import { device, deviceConfig, service, isFullyInitialized, latestVersion } from '$lib/stores';
+	import { device, deviceConfig, service, isFullyInitialized, latestVersion, firmwareUpdating } from '$lib/stores';
+	import { onDestroy } from 'svelte';
+	import { page } from '$app/state';
 	import { FileUpload } from '@skeletonlabs/skeleton-svelte';
 	import { toaster, getService, getCharacteristic } from '$lib/utilities';
 	import { ActivityProgress } from '$lib/components';
@@ -16,6 +18,28 @@
 	let progress = $state(0);
 	let isCanceling = false;
 	let files: FileList | undefined = $state();
+	/* BlueRetroTC: a result that stays on screen, unlike a toast */
+	let result: { ok: boolean; text: string } | undefined = $state();
+	onDestroy(() => firmwareUpdating.set(false));
+
+	/* ?demo: a fake 10-second update that goes through the same lock, for testing without hardware */
+	const demo = page.url.searchParams.has('demo');
+	const simulateUpdate = async () => {
+		result = undefined;
+		isDoingSomething = true;
+		firmwareUpdating.set(true);
+		for (progress = 0; progress < 100 && !isCanceling; progress += 5) {
+			await new Promise((r) => setTimeout(r, 500));
+		}
+		const ok = !isCanceling;
+		isCanceling = false;
+		result = ok
+			? { ok: true, text: 'Demo update finished (nothing was written).' }
+			: { ok: false, text: 'Demo update cancelled.' };
+		isDoingSomething = false;
+		firmwareUpdating.set(false);
+		progress = 0;
+	};
 
 	
 
@@ -53,7 +77,8 @@
 
 		try {
 			characteristics = await getCharacteristic(service, 7);
-			characteristics.writeValue(cmd);
+			/* BlueRetroTC: wait for the adapter to accept "start" before sending data */
+			await characteristics.writeValue(cmd);
 			const chrc = await getCharacteristic(service, 8);
 			await otaWriteFwRecursive(chrc, data, 0);
 			cmd[0] = cfg_cmd_ota_end;
@@ -70,7 +95,9 @@
 	const onWriteClick = async () => {
 		if(files?.length) {
 			try {
+				result = undefined;
 				isDoingSomething = true;
+				firmwareUpdating.set(true);
 				const serv = await getService();
 				const reader = new FileReader();
 				reader.onabort = (_) => {
@@ -86,17 +113,21 @@
 
 							if(success) {
 								toaster.success({ title: 'Success updating firmware'});
+								result = { ok: true, text: 'Firmware updated. The adapter restarts on its own; reconnect to check the new version.' };
 							} else {
 								toaster.error({ title: 'There was an error updating the firmware!'});
+								result = { ok: false, text: 'The update did not finish. The adapter is still on its previous firmware, so it is safe to reconnect and try again.' };
 							}
 							
 							device.set(undefined);
 						} else {
 							toaster.error({ title: 'Hardware and firmware mismatch!'});
+							result = { ok: false, text: `This file is for ${isNewFirmwareFileHw2 ? 'HW2' : 'HW1'} hardware but the adapter is ${isHw2 ? 'HW2' : 'HW1'}. Nothing was written.` };
 						}
 					}
 
 					isDoingSomething = false;
+					firmwareUpdating.set(false);
 					progress = 0;
 					$device?.gatt?.disconnect();
 					device.set(undefined);
@@ -108,7 +139,9 @@
 				reader.readAsArrayBuffer(files[0]);
 			} catch {
 				toaster.error({ title: 'There was an error updating the firmware!'});
+				result = { ok: false, text: 'The update could not start. Reconnect and try again.' };
 				isDoingSomething = false;
+				firmwareUpdating.set(false);
 				progress = 0;
 			}
 		}
@@ -127,9 +160,9 @@
 </script>
 
 <p>
-	BlueRetroTC firmware builds are on the repo's
-	<a class="anchor" href="https://github.com/mynameistc/BlueRetroTC/actions">GitHub Actions</a> page
-	(open the latest successful <i>build</i> run and download the artifact for your hardware and system, e.g. hw2_gamecube).
+	Download BlueRetroTC firmware from the repo's
+	<a class="anchor" href="https://github.com/mynameistc/BlueRetroTC/releases/latest">Releases</a> page. Pick the
+	<code>.bin</code> for your hardware and system, e.g. <code>BlueRetroTC_v1.0.0_hw2_gamecube.bin</code>.
 </p>
 
 <div class="flex md:flex-row gap-4 md:items-center flex-col">
@@ -170,5 +203,17 @@
 	>
 		Write</button
 	>
+	{#if demo}
+		<button onclick={simulateUpdate} class="btn preset-tonal-warning" disabled={isDoingSomething}>Simulate update (demo)</button>
+	{/if}
 </div>
+{#if isDoingSomething}
+	<div class="card preset-outlined-warning-500 p-4 mt-4">
+		<b>Updating firmware: {progress}%.</b> Stay on this page and keep the adapter powered until it finishes.
+		Other pages are locked until then.
+	</div>
+{/if}
 <ActivityProgress max={100} onCancelClick={cancelClick} {progress} {isDoingSomething} labelText="Updating..." />
+{#if result && !isDoingSomething}
+	<div class="card p-4 mt-4 {result.ok ? 'preset-outlined-success-500' : 'preset-outlined-error-500'}">{result.text}</div>
+{/if}

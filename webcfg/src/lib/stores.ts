@@ -10,4 +10,7 @@ const isFullyInitialized = derived([device, service, deviceConfig], ([$device, $
     !!$service && !!$deviceConfig && !!$device
 );
 
-export { device, deviceConfig, service, isFullyInitialized, latestVersion }
+/* BlueRetroTC: true while firmware is being written; the layout locks navigation then */
+const firmwareUpdating = writable<boolean>(false);
+
+export { device, deviceConfig, service, isFullyInitialized, latestVersion, firmwareUpdating }

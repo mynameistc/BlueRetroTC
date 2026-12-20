@@ -37,9 +37,16 @@ const parse = (v: DataView): LinkSignal | undefined => {
 export const measureSignal = async (chrc: BluetoothRemoteGATTCharacteristic) => {
 	await chrc.writeValue(new Uint8Array([cfg_cmd_tc_rssi]));
 	await new Promise((r) => setTimeout(r, 250));
-	const s = parse(await chrc.readValue());
-	signalSupported.set(!!s);
-	if (s) linkSignal.set(s);
+	const v = await chrc.readValue();
+	const s = parse(v);
+	if (s) {
+		signalSupported.set(true);
+		linkSignal.set(s);
+	} else if (v.byteLength <= 4) {
+		/* Stock firmware answers an unknown command with its short ABI version reply */
+		signalSupported.set(false);
+	}
+	/* Anything else is a one-off bad read: keep the last good value on screen */
 	return s;
 };
 

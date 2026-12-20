@@ -1,7 +1,7 @@
 {
   "name": "blueretrotc-config",
   "productName": "BlueRetroTC Config",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "description": "Desktop app for configuring BlueRetroTC adapters over Bluetooth",
   "author": "mynameistc",
   "license": "Apache-2.0",

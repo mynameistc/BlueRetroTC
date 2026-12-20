@@ -2,7 +2,7 @@
  * BlueRetroTC Config: the webcfg site in its own window, with Electron's built-in Chromium
  * doing Web Bluetooth, so no browser, flags or browser quirks are involved.
  */
-const { app, BrowserWindow, protocol, net, shell, ipcMain, Menu } = require('electron');
+const { app, BrowserWindow, protocol, net, shell, ipcMain, Menu, dialog } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
 const { pathToFileURL } = require('node:url');
@@ -156,6 +156,21 @@ const createWindow = () => {
 		}
 	});
 
+	/* The site blocks closing/reloading while firmware updates (beforeunload). Electron
+	 * doesn't show the browser's prompt, so ask here; "Keep updating" leaves the window open. */
+	win.webContents.on('will-prevent-unload', (event) => {
+		const choice = dialog.showMessageBoxSync(win, {
+			type: 'warning',
+			buttons: ['Keep updating', 'Close anyway'],
+			defaultId: 0,
+			cancelId: 0,
+			title: 'Firmware update in progress',
+			message: 'A firmware update is still being written to the adapter.',
+			detail: 'If you close now, the update stops and the adapter stays on its previous firmware. You can run the update again afterwards.'
+		});
+		if (choice === 1) event.preventDefault(); /* ignore the page's block and close */
+	});
+
 	win.loadURL(START_URL);
 	mainWin = win;
 	return win;
@@ -222,6 +237,20 @@ async function smokeTest(win, outDir) {
 			await wait(2000);
 			await shot(win, name);
 		}
+		/* Navigation lock: start a demo update, try to leave via the menu, check we stayed */
+		await win.loadURL(START_URL + 'system/update?demo');
+		await wait(1500);
+		await win.webContents.executeJavaScript("[...document.querySelectorAll('button')].find(b => b.textContent.includes('Simulate update')).click()");
+		await wait(1500);
+		await win.webContents.executeJavaScript("document.querySelector('a[href$=\"/controller/global\"]').click()");
+		await wait(1000);
+		log.push('during update, still on: ' + new URL(win.webContents.getURL()).pathname);
+		await shot(win, 'update-locked.png');
+		await wait(9000);
+		await win.webContents.executeJavaScript("document.querySelector('a[href$=\"/controller/global\"]').click()");
+		await wait(1000);
+		log.push('after update, now on: ' + new URL(win.webContents.getURL()).pathname);
+
 		log.push('title: ' + win.getTitle());
 		log.push('secure: ' + (await win.webContents.executeJavaScript('window.isSecureContext')));
 		log.push('bluetooth api: ' + (await win.webContents.executeJavaScript("typeof navigator.bluetooth")));

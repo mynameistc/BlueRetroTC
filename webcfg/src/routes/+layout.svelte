@@ -8,7 +8,8 @@
 		IconBluetoothConnected,
 		IconDownload
 	} from '@tabler/icons-svelte';
-	import { deviceConfig, device, service, latestVersion, isFullyInitialized } from '$lib/stores';
+	import { deviceConfig, device, service, latestVersion, isFullyInitialized, firmwareUpdating } from '$lib/stores';
+	import { beforeNavigate } from '$app/navigation';
 	import { NavigationMenu, ActivityProgress } from '$lib/components';
 	import { getService, toaster } from '$lib/utilities';
 	import { urlLatestRelease } from '$lib/constants';
@@ -36,6 +37,17 @@
 	 * then every few seconds, but only on the home page: other pages talk to the adapter
 	 * themselves (firmware updates, file transfers) and two Bluetooth operations at once can
 	 * break them. The tester measures in its own loop. */
+	/* BlueRetroTC: no leaving the page while firmware is being written. In-app links are
+	 * cancelled with a reminder; closing or reloading gets the browser's own confirmation
+	 * (and a dialog in the desktop app). */
+	beforeNavigate(({ cancel, type }) => {
+		if (!$firmwareUpdating) return;
+		cancel();
+		if (type !== 'leave') {
+			toaster.warning({ title: 'Firmware update in progress', description: 'Stay on this page until it finishes.' });
+		}
+	});
+
 	const hw = $derived(hardwareInfo($deviceConfig?.appName, $deviceConfig?.appVersion));
 	let measuringSignal = false;
 	const refreshSignal = async () => {
@@ -163,7 +175,7 @@
 	transitionsPositionerOut={{ x: -480, duration: 200 }}
 >
 	{#snippet content()}
-		<NavigationMenu onItemSelect={() => (isDrawerOpen = false)} />
+		<div class:locked={$firmwareUpdating}><NavigationMenu onItemSelect={() => (isDrawerOpen = false)} /></div>
 	{/snippet}
 </Modal>
 <!-- App Shell -->
@@ -201,7 +213,7 @@
 		<aside
 			class="bg-surface-500/5 md:p-4 sticky top-0 w-64 hidden h-screen md:block"
 		>
-			<NavigationMenu />
+			<div class:locked={$firmwareUpdating} title={$firmwareUpdating ? 'Locked while firmware updates' : undefined}><NavigationMenu /></div>
 		</aside>
 		<div class="flex-1 flex flex-col max-w-2xl">
 			<div class="p-2 md:p-4 gap-4 flex lg:flex-row flex-col">
@@ -253,12 +265,14 @@
 											<div class="font-bold">Address:</div>
 											{$deviceConfig?.bluetoothAddress || '...'}
 										</div>
-										{#if $signalSupported !== false}
-											<div class="flex flex-row gap-1 items-center">
-												<div class="font-bold">Signal:</div>
+										<div class="flex flex-row gap-1 items-center">
+											<div class="font-bold">Signal:</div>
+											{#if $signalSupported === false}
+												<span class="text-sm opacity-75" title="Flash a BlueRetroTC build from System → Update to see signal strength">needs BlueRetroTC firmware</span>
+											{:else}
 												<SignalBars rssi={$linkSignal?.conf} />
-											</div>
-										{/if}
+											{/if}
+										</div>
 									</div>
 								</div>
 								<!-- </button> -->
@@ -266,8 +280,8 @@
 							{#snippet content()}
 								<div class="card p-4 max-w-sm">
 									<div class="grid grid-cols-1 gap-2">
-										<button class="btn" onclick={onDisconnectClick}>Disconnect</button>
-										<button class="btn" onclick={onSwitchDeviceClick}>Switch Device</button>
+										<button class="btn" onclick={onDisconnectClick} disabled={$firmwareUpdating}>Disconnect</button>
+										<button class="btn" onclick={onSwitchDeviceClick} disabled={$firmwareUpdating}>Switch Device</button>
 									</div>
 									<div class="arrow bg-surface-100-900"></div>
 								</div>
@@ -301,3 +315,12 @@
 </div>
 
 <Toaster {toaster}></Toaster>
+
+<style>
+	/* Menu greyed out and unclickable while firmware updates */
+	.locked {
+		opacity: 0.4;
+		pointer-events: none;
+		user-select: none;
+	}
+</style>
