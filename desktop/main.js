@@ -53,6 +53,12 @@ let pickerWin = null;
 let pickerCallback = null;
 let lastDevices = [];
 let mainWin = null;
+let smokeCloseBlocked = false;
+let firmwareUpdating = false;
+ipcMain.on('app:firmware-updating', (_e, on) => {
+	firmwareUpdating = !!on;
+	appLog(`firmware update ${firmwareUpdating ? 'started: closing is blocked' : 'finished'}`);
+});
 
 /* Mirror app-side Bluetooth events into the page's console (F12), next to the site's own logs */
 const appLog = (msg) => {
@@ -156,9 +162,15 @@ const createWindow = () => {
 		}
 	});
 
-	/* The site blocks closing/reloading while firmware updates (beforeunload). Electron
-	 * doesn't show the browser's prompt, so ask here; "Keep updating" leaves the window open. */
-	win.webContents.on('will-prevent-unload', (event) => {
+	/* Closing the window during a firmware update: ask first, "Keep updating" is the default.
+	 * The site reports updates directly (setFirmwareUpdating), so this doesn't depend on
+	 * Chromium's beforeunload rules. */
+	const confirmCloseDuringUpdate = () => {
+		if (process.env.BRTC_SMOKE_TEST) {
+			appLog('close blocked: firmware update in progress (self-test kept updating)');
+			smokeCloseBlocked = true;
+			return false;
+		}
 		const choice = dialog.showMessageBoxSync(win, {
 			type: 'warning',
 			buttons: ['Keep updating', 'Close anyway'],
@@ -168,7 +180,27 @@ const createWindow = () => {
 			message: 'A firmware update is still being written to the adapter.',
 			detail: 'If you close now, the update stops and the adapter stays on its previous firmware. You can run the update again afterwards.'
 		});
-		if (choice === 1) event.preventDefault(); /* ignore the page's block and close */
+		return choice === 1;
+	};
+	win.on('close', (event) => {
+		if (!firmwareUpdating) return;
+		if (confirmCloseDuringUpdate()) {
+			firmwareUpdating = false; /* let the page's own block through too */
+		} else {
+			event.preventDefault();
+		}
+	});
+
+	/* Backup for reloads and anything else the page blocks via beforeunload */
+	win.webContents.on('will-prevent-unload', (event) => {
+		if (!firmwareUpdating) {
+			event.preventDefault(); /* our close handler already confirmed */
+			return;
+		}
+		if (confirmCloseDuringUpdate()) {
+			firmwareUpdating = false;
+			event.preventDefault(); /* ignore the page's block and close */
+		}
 	});
 
 	win.loadURL(START_URL);
@@ -240,11 +272,15 @@ async function smokeTest(win, outDir) {
 		/* Navigation lock: start a demo update, try to leave via the menu, check we stayed */
 		await win.loadURL(START_URL + 'system/update?demo');
 		await wait(1500);
+		/* Script click, no user gesture: proves the app blocks closing without relying on beforeunload */
 		await win.webContents.executeJavaScript("[...document.querySelectorAll('button')].find(b => b.textContent.includes('Simulate update')).click()");
 		await wait(1500);
 		await win.webContents.executeJavaScript("document.querySelector('a[href$=\"/controller/global\"]').click()");
 		await wait(1000);
 		log.push('during update, still on: ' + new URL(win.webContents.getURL()).pathname);
+		win.close();
+		await wait(1000);
+		log.push('close during update: ' + (win.isDestroyed() ? 'WINDOW CLOSED' : smokeCloseBlocked ? 'blocked, window still open' : 'not blocked?'));
 		await shot(win, 'update-locked.png');
 		await wait(9000);
 		await win.webContents.executeJavaScript("document.querySelector('a[href$=\"/controller/global\"]').click()");

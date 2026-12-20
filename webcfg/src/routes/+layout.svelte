@@ -48,6 +48,11 @@
 		}
 	});
 
+	/* Tell the desktop app, so its window close button is blocked too */
+	$effect(() => {
+		(window as any).blueretroDesktop?.setFirmwareUpdating?.($firmwareUpdating);
+	});
+
 	const hw = $derived(hardwareInfo($deviceConfig?.appName, $deviceConfig?.appVersion));
 	let measuringSignal = false;
 	const refreshSignal = async () => {
