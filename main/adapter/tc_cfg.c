@@ -7,6 +7,7 @@
 #include <string.h>
 #include "nvs.h"
 #include "tc_cfg.h"
+#include "adapter.h"
 
 #define TC_NVS_NAMESPACE "tc"
 #define TC_NVS_KEY "cfg"
@@ -90,4 +91,47 @@ int32_t tc_cfg_set(const uint8_t *data, uint32_t len) {
         printf("# %s: NVS write failed, setting kept until reboot\n", __FUNCTION__);
     }
     return ret;
+}
+
+/* ---- BlueRetroTC: controller-side buttons for the mapping page ---- */
+static uint32_t tc_src_pressed[WIRED_MAX_DEV][4];
+
+void tc_src_capture(uint32_t port, const struct wireless_ctrl *in) {
+    uint32_t p[4];
+
+    if (port >= WIRED_MAX_DEV || in == NULL) {
+        return;
+    }
+    for (uint32_t i = 0; i < 4; i++) {
+        p[i] = (uint32_t)in->btns[i].value;
+    }
+    /* Stick directions: PAD_LX_LEFT .. PAD_RY_UP, two per axis */
+    for (uint32_t b = PAD_LX_LEFT; b <= PAD_RY_UP; b++) {
+        const struct ctrl_axis *axis = &in->axes[b / 2];
+        if (axis->meta == NULL) {
+            continue;
+        }
+        int32_t v = btn_sign(axis->meta->polarity, b) * axis->value;
+        int32_t reach = (v >= 0) ? axis->meta->abs_max : axis->meta->abs_min;
+        if (reach > 0 && v > reach / 2) {
+            p[0] |= BIT(b);
+        }
+    }
+    /* Analog triggers */
+    const uint8_t trig_btn[2] = {PAD_LM, PAD_RM};
+    for (uint32_t t = 0; t < 2; t++) {
+        const struct ctrl_axis *axis = &in->axes[TRIG_L + t];
+        if (axis->meta && axis->meta->abs_max > 0 && axis->value > axis->meta->abs_max / 2) {
+            p[0] |= BIT(trig_btn[t]);
+        }
+    }
+    memcpy(tc_src_pressed[port], p, sizeof(p));
+}
+
+void tc_src_get(uint32_t port, uint32_t pressed[4]) {
+    if (port >= WIRED_MAX_DEV) {
+        memset(pressed, 0, sizeof(uint32_t) * 4);
+        return;
+    }
+    memcpy(pressed, tc_src_pressed[port], sizeof(uint32_t) * 4);
 }

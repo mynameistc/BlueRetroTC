@@ -52,6 +52,7 @@
 #define CFG_CMD_GET_TC_LIVE 0xC2
 #define CFG_CMD_TC_RSSI 0xC3
 #define CFG_CMD_TC_OTA_STATUS 0xC4
+#define CFG_CMD_GET_TC_SRC 0xC5
 
 enum {
     GATT_GRP_HDL = 0x0001,
@@ -120,6 +121,7 @@ static uint16_t in_cfg_id = 0;
 static uint32_t mc_offset = 0;
 static uint8_t cfg_cmd = 0;
 static uint8_t tc_live_port = 0;
+static uint8_t tc_src_port = 0;
 static DIR *d = NULL;
 static struct dirent *dir = NULL;
 
@@ -500,6 +502,32 @@ static void bt_att_cfg_cmd_tc_live_rsp(uint16_t handle) {
     bt_att_cmd(handle, BT_ATT_OP_READ_RSP, sizeof(*live));
 }
 
+static void bt_att_cfg_cmd_tc_src_rsp(uint16_t handle) {
+    struct tc_src *src = (struct tc_src *)bt_hci_pkt_tmp.att_data;
+    struct bt_dev *device = NULL;
+
+    memset(src, 0, sizeof(*src));
+    src->magic[0] = TC_SRC_MAGIC0;
+    src->magic[1] = TC_SRC_MAGIC1;
+    src->version = TC_SRC_VERSION;
+    src->port = tc_src_port;
+    src->bt_type = 0xFF;
+    if (tc_src_port < WIRED_MAX_DEV) {
+        bt_host_get_active_dev_from_out_idx(tc_src_port, &device);
+        if (device) {
+            src->connected = 1;
+            src->bt_type = device->ids.type;
+            src->bt_subtype = device->ids.subtype;
+            if (device->ids.id >= 0 && device->ids.id < BT_MAX_DEV) {
+                src->vid = bt_adapter.data[device->ids.id].base.vid;
+                src->pid = bt_adapter.data[device->ids.id].base.pid;
+            }
+            tc_src_get(tc_src_port, src->pressed);
+        }
+    }
+    bt_att_cmd(handle, BT_ATT_OP_READ_RSP, sizeof(*src));
+}
+
 /* ---- BlueRetroTC: link signal strength ----
  * A 0xC3 write queues one HCI Read RSSI per link (config link + each port's
  * controller); they run one after another, each started when the previous one
@@ -668,6 +696,9 @@ static void bt_att_cfg_cmd_rd_hdlr(uint16_t handle) {
         case CFG_CMD_TC_OTA_STATUS:
             bt_att_cfg_cmd_tc_ota_status_rsp(handle);
             break;
+        case CFG_CMD_GET_TC_SRC:
+            bt_att_cfg_cmd_tc_src_rsp(handle);
+            break;
         default:
             printf("# Invalid read cfg cmd: %02X\n", cfg_cmd);
             bt_att_cfg_cmd_abi_ver_rsp(handle);
@@ -771,6 +802,9 @@ static void bt_att_cfg_cmd_wr_hdlr(struct bt_dev *device, uint8_t *data, uint32_
             tc_rssi_start();
             break;
         case CFG_CMD_TC_OTA_STATUS:
+            break;
+        case CFG_CMD_GET_TC_SRC:
+            tc_src_port = (len > 1) ? data[1] : 0;
             break;
         case CFG_CMD_SET_TC_CFG:
             if (len > 1 && tc_cfg_set(&data[1], len - 1) == 0) {

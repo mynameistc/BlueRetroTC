@@ -125,4 +125,33 @@ void tc_cfg_init(void);
 /* Validate and store a new config. Returns 0 on success, -1 if rejected. */
 int32_t tc_cfg_set(const uint8_t *data, uint32_t len);
 
+/* Controller-side buttons before mapping, read with config command 0xC5 after a
+ * 0xC5 write selects the port. Lets the mapping page show which of the
+ * controller's buttons is held ("press a button to assign"). Bits are generic
+ * PAD_* ids, like map_cfg.src_btn; stick directions and analog triggers are set
+ * once pushed past half way.
+ */
+#define TC_SRC_MAGIC0 'T'
+#define TC_SRC_MAGIC1 'S'
+#define TC_SRC_VERSION 1
+
+struct tc_src {
+    uint8_t magic[2];
+    uint8_t version;
+    uint8_t port;
+    uint8_t connected;
+    uint8_t bt_type;
+    uint8_t bt_subtype;
+    uint8_t reserved;
+    uint16_t vid;
+    uint16_t pid;        /* tells a Switch 2 GameCube pad from a Pro Controller 2 */
+    uint32_t pressed[4];
+} __packed;
+
+struct wireless_ctrl;
+/* Called by the adapter for each controller report, before mapping. */
+void tc_src_capture(uint32_t port, const struct wireless_ctrl *in);
+/* Copy the last capture for a port (zeros when none). */
+void tc_src_get(uint32_t port, uint32_t pressed[4]);
+
 #endif /* _TC_CFG_H_ */

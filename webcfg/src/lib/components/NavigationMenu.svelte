@@ -69,8 +69,15 @@
 		<li class=" flex flex-col">
 			<a
 				onclick={onItemSelect}
-				class={classesActive('/controller/buttons')}
-				href="{base}/controller/buttons">Custom</a
+				class={page.url.pathname.replace(/\/$/, '').endsWith('/controller/buttons') ? '!preset-filled-primary-500 pl-6 rounded' : 'pl-4'}
+				href="{base}/controller/buttons">Remap Buttons</a
+			>
+		</li>
+		<li class=" flex flex-col">
+			<a
+				onclick={onItemSelect}
+				class={classesActive('/controller/buttons/advanced')}
+				href="{base}/controller/buttons/advanced">Advanced Mapping</a
 			>
 		</li>
 

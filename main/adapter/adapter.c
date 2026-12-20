@@ -17,6 +17,7 @@
 #include "tools/util.h"
 #include "config.h"
 #include "adapter.h"
+#include "tc_cfg.h"
 #include "adapter_debug.h"
 #include "wired/wired.h"
 #include "wireless/wireless.h"
@@ -427,6 +428,7 @@ void adapter_bridge(struct bt_data *bt_data) {
         TESTS_CMDS_LOG("\"generic_input\": {");
         adapter_debug_wireless_print(ctrl_input);
 #endif
+        tc_src_capture(bt_data->base.pids->out_idx, ctrl_input);
         if (wired_adapter.system_id != WIRED_AUTO) {
             if (wired_meta_init(ctrl_output)) {
                 /* Unsupported system */
