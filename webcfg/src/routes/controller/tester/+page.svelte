@@ -2,6 +2,7 @@
 	import { isFullyInitialized } from '$lib/stores';
 	import { maxOutput } from '$lib/constants';
 	import { getService, getCharacteristic } from '$lib/utilities';
+	import { withGatt } from '$lib/utilities/gattLock';
 	import { page } from '$app/state';
 	import { onDestroy } from 'svelte';
 	import {
@@ -55,10 +56,11 @@
 
 	let loopToken = 0;
 
-	const readOnce = async (chrc: BluetoothRemoteGATTCharacteristic) => {
-		await chrc.writeValue(new Uint8Array([cfg_cmd_get_tc_live, port]));
-		return parseLive(await chrc.readValue());
-	};
+	const readOnce = (chrc: BluetoothRemoteGATTCharacteristic) =>
+		withGatt(async () => {
+			await chrc.writeValue(new Uint8Array([cfg_cmd_get_tc_live, port]));
+			return parseLive(await chrc.readValue());
+		});
 
 	const start = async () => {
 		const token = ++loopToken;

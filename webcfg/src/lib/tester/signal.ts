@@ -3,6 +3,7 @@
  */
 import { writable } from 'svelte/store';
 import { getCharacteristic } from '$lib/utilities/getCharacteristic';
+import { withGatt } from '$lib/utilities/gattLock';
 
 export const cfg_cmd_tc_rssi = 0xc3;
 const CMD_CHRC = 7;
@@ -35,9 +36,11 @@ const parse = (v: DataView): LinkSignal | undefined => {
 
 /* Start a measurement round, give the adapter a moment, then read the results */
 export const measureSignal = async (chrc: BluetoothRemoteGATTCharacteristic) => {
-	await chrc.writeValue(new Uint8Array([cfg_cmd_tc_rssi]));
-	await new Promise((r) => setTimeout(r, 250));
-	const v = await chrc.readValue();
+	const v = await withGatt(async () => {
+		await chrc.writeValue(new Uint8Array([cfg_cmd_tc_rssi]));
+		await new Promise((r) => setTimeout(r, 250));
+		return chrc.readValue();
+	});
 	const s = parse(v);
 	if (s) {
 		signalSupported.set(true);

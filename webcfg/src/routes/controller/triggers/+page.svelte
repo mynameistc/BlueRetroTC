@@ -2,6 +2,7 @@
 	import { isFullyInitialized } from '$lib/stores';
 	import { cfg_cmd_get_tc_cfg, cfg_cmd_set_tc_cfg } from '$lib/constants';
 	import { getService, toaster, getCharacteristic } from '$lib/utilities';
+	import { withGatt } from '$lib/utilities/gattLock';
 	import { ProgressRing } from '@skeletonlabs/skeleton-svelte';
 
 	/* Must match struct tc_cfg in main/adapter/tc_cfg.h */
@@ -48,8 +49,10 @@
 	};
 
 	const readTcCfg = async (): Promise<DataView | undefined> => {
-		const chrc = await sendCmd(new Uint8Array([cfg_cmd_get_tc_cfg]));
-		const value = await chrc.readValue();
+		const value = await withGatt(async () => {
+			const chrc = await sendCmd(new Uint8Array([cfg_cmd_get_tc_cfg]));
+			return chrc.readValue();
+		});
 		/* Stock firmware answers an unknown command with its ABI version, so check the magic */
 		if (
 			value.byteLength >= TC_CFG_SIZE &&
@@ -107,7 +110,7 @@
 		isDoingSomething = true;
 		try {
 			const sent = buildConfig();
-			await sendCmd(sent);
+			await withGatt(() => sendCmd(sent));
 			/* Read back to confirm the adapter accepted and stored it */
 			const value = await readTcCfg();
 			const accepted = !!value && sent.slice(1).every((b, i) => value.getUint8(i) == b);
