@@ -1,7 +1,7 @@
 /* Hardware version and target system from the adapter's firmware name
  * (e.g. "BlueRetro_hw2_gamecube") or, failing that, its version string
  * (BlueRetroTC builds put "hw2 gamecube" there too). */
-const systemNames: Record<string, string> = {
+export const systemNames: Record<string, string> = {
 	gamecube: 'GameCube',
 	n64: 'N64',
 	dreamcast: 'Dreamcast',

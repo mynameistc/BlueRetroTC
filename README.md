@@ -41,7 +41,7 @@ Changes apply to connected DualSense controllers right away. On the config chann
 | 20 s | Factory reset (settings and mappings) | Factory reset |
 | 30 s | Factory reset and firmware rollback | Same |
 
-The LEDs blink slowly (once a second) at the pairing step, then fast at 10 s and faster at 20 s, so let go once they start blinking slowly. The controller shortcut works too: hold L + R + Capture (touchpad on a DualSense) on the GameCube build, or L + R + Start elsewhere, press the right face button, then release. Code: `boot_btn_hdl` in `main/system/manager.c`; the times are `sw_io0_hold_thres_ms` in `main/adapter/config.c`.
+The LEDs blink slowly (once a second) at the pairing step, then fast at 10 s and faster at 20 s, so let go once they start blinking slowly. The controller shortcut works too: hold L + R + Capture (touchpad on a DualSense) on the GameCube build, or L + R + Start elsewhere, press the right face button, then release. The site's **System → Buttons & Shortcuts** page shows all of this per system (internal or external, and with your controller's button names), reading the shortcut buttons from the connected adapter. Code: `boot_btn_hdl` in `main/system/manager.c`; the times are `sw_io0_hold_thres_ms` in `main/adapter/config.c`.
 
 **Signal strength.** Firmware command `0xC3` measures each link's signal, both the config page's link and each port's controller (struct `tc_rssi` in `main/adapter/tc_cfg.h`). The site shows it in the connection box, refreshing every few seconds on the home page, and per controller in the Controller Tester. LE links are shown in dBm. Bluetooth Classic controllers report relative to the radio's "golden range", so 0 means solidly in range.
 

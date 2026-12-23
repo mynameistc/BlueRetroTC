@@ -83,6 +83,11 @@
 
 		<p class="font-bold text-xl">System</p>
 		<li class="flex flex-col">
+			<a onclick={onItemSelect} class={classesActive('/system/shortcuts')} href="{base}/system/shortcuts"
+				>Buttons &amp; Shortcuts</a
+			>
+		</li>
+		<li class="flex flex-col">
 			<a onclick={onItemSelect} class={classesActive('/system/files')} href="{base}/system/files"
 				>Files</a
 			>
