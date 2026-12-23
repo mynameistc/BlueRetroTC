@@ -31,6 +31,18 @@ Changes apply to connected DualSense controllers right away. On the config chann
 
 **Remap Buttons page.** The site's button mapping page is redone around the console's controller picture: click a button on the GameCube (N64, Dreamcast, TG-16) controller, then press the button on your controller that should do it, or pick it from a list. If that button already had another job you choose to swap, move or keep both. A list shows only what differs from the default, with undo per button and Reset all, and fine-tuning (turbo, deadzone, analog scaling) is folded away per button. "Try it live" shows what the console receives. Click areas are worked out from the tester pictures, so every console the tester draws gets them. It edits the same input config as before, so it works with stock firmware (minus press-to-assign and Try it live); the old row editor is kept as **Advanced Mapping**, and shortcut combos and entries for other ports are never touched. Press-to-assign uses firmware command `0xC5 <port>` (struct `tc_src` in `main/adapter/tc_cfg.h`): the controller's buttons before mapping, plus its type and USB ids to detect the controller. Add `?demo` to try the page without an adapter. Logic: `webcfg/src/lib/mapping/`.
 
+**Button hold times.** Stock BlueRetro put factory reset only 3 seconds after pairing on the button (pairing 3–6 s, wipe at 6 s). BlueRetroTC spaces them out:
+
+| Hold | Internal mod | External adapter |
+|---|---|---|
+| Tap | Reset the console | Pairing on/off |
+| 1.5 s | Pairing on/off | Pairing on/off |
+| 10 s | Disconnect all controllers | Disconnect all controllers |
+| 20 s | Factory reset (settings and mappings) | Factory reset |
+| 30 s | Factory reset and firmware rollback | Same |
+
+The port LEDs blink faster at each step, so let go once they change. The controller shortcut works too: hold L + R + Capture (touchpad on a DualSense) on the GameCube build, or L + R + Start elsewhere, press the right face button, then release. Code: `boot_btn_hdl` in `main/system/manager.c`; the times are `sw_io0_hold_thres_ms` in `main/adapter/config.c`.
+
 **Signal strength.** Firmware command `0xC3` measures each link's signal, both the config page's link and each port's controller (struct `tc_rssi` in `main/adapter/tc_cfg.h`). The site shows it in the connection box, refreshing every few seconds on the home page, and per controller in the Controller Tester. LE links are shown in dBm. Bluetooth Classic controllers report relative to the radio's "golden range", so 0 means solidly in range.
 
 **Faster firmware updates.** BlueRetroTC firmware accepts the image as streamed BLE writes, without an acknowledgement for each 244-byte piece. It reports its byte count (config command `0xC4`, struct `tc_ota_status`), which the site checks every ~8 KB; on any mismatch the update is aborted and redone the stock way. The adapter also asks the PC for 7.5–15 ms connection intervals during the transfer, and erases only as much flash as the image needs (the site appends the size to the start command; stock firmware ignores it). The speed-up applies when the adapter is *already* on BlueRetroTC firmware; stock adapters update the old way. The logic is in `webcfg/src/lib/ota/otaUpdate.ts`.

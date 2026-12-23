@@ -46,7 +46,8 @@ struct hw_config hw_config = {
     .reset_pin_od = 1,
     .reset_pin_polarity = 0,
     .reset_pin_pulse_ms = 500,
-    .sw_io0_hold_thres_ms = {1000, 3000, 6000},
+    /* BlueRetroTC: pairing 1.5 s, disconnect all 10 s, factory reset 20 s (see boot_btn_hdl) */
+    .sw_io0_hold_thres_ms = {1500, 10000, 20000},
     .ps_ctrl_colors = {
         0xFF0000, /* Blue */
         0x0000FF, /* Red */

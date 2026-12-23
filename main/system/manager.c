@@ -390,30 +390,39 @@ static void boot_btn_hdl(void) {
             vTaskDelay(10 / portTICK_PERIOD_MS);
         }
 
+        /* BlueRetroTC button layout (hold times from hw_config.sw_io0_hold_thres_ms):
+         *   tap        reset the console (external adapters: same as pairing)
+         *   1.5 s      pairing on, or off if it's already on
+         *   10 s       disconnect all controllers
+         *   20 s       factory reset (30 s also rolls back the firmware)
+         * Stock BlueRetro put factory reset only 3 s after pairing.
+         */
+        bool external = true;
 #ifndef CONFIG_BLUERETRO_SYSTEM_UNIVERSAL
-        if (hw_config.external_adapter)
+        external = hw_config.external_adapter;
 #endif
-        {
-            state++;
-        }
 
         if (sys_mgr_get_power()) {
             /* System is on */
             switch (state) {
                 case SYS_MGR_BTN_STATE0:
-                    sys_mgr_reset();
-                    check_qdp = 1;
+                    if (external) {
+                        /* External adapters have no console reset */
+                        sys_mgr_inquiry_toggle();
+                    }
+                    else {
+                        sys_mgr_reset();
+                        check_qdp = 1;
+                    }
                     break;
                 case SYS_MGR_BTN_STATE1:
+                    sys_mgr_inquiry_toggle();
+                    break;
+                case SYS_MGR_BTN_STATE2:
                     if (bt_hci_get_inquiry()) {
                         bt_hci_stop_inquiry();
                     }
-                    else {
-                        bt_host_disconnect_all();
-                    }
-                    break;
-                case SYS_MGR_BTN_STATE2:
-                    bt_hci_start_inquiry();
+                    bt_host_disconnect_all();
                     break;
                 default:
                     sys_mgr_factory_reset();
