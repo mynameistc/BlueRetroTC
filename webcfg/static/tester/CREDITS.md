@@ -9,3 +9,7 @@
 
 The photos are fetched by `scripts/fetch-tester-art.sh` (the Pages workflow runs it). The tester covers the brand
 logos in them with patches and falls back to drawn controllers if a photo is missing.
+
+## dualsense.svg
+
+PS5 DualSense line drawing ("Controle PS5.svg", Inkscape), downloaded from seeklogo.com ("ps5-controller-gamepad-vector-logo"), with the PlayStation logo removed. Author and license not stated there; supplied by the repo owner. PlayStation and DualSense are trademarks of Sony Interactive Entertainment; BlueRetroTC is not affiliated with Sony.

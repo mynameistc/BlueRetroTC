@@ -640,7 +640,7 @@
 					</div>
 				{:else}
 					<div class="w-full max-w-xl">
-						<CtrlPad {family} has={ctrlHas} label={ctrlLabel} tag={ctrlTag} active={activeCtrl} {dropHover} onpick={ctrlPick} />
+						<CtrlPad {family} art={controllerCol == 'PS4 / PS5' ? `${base}/tester/dualsense.svg` : undefined} has={ctrlHas} label={ctrlLabel} tag={ctrlTag} active={activeCtrl} {dropHover} onpick={ctrlPick} />
 					</div>
 				{/if}
 				{#if extraCtrlBits.length}
