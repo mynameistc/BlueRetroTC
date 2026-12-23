@@ -26,6 +26,8 @@
 	}
 
 	let { children }: Props = $props();
+	/* Pages with two controller pictures side by side get the full width */
+	const widePage = $derived(/\/controller\/(buttons|tester)\/?$/.test(page.url.pathname));
 
 	let isGettingService = $state(false);
 	let isDrawerOpen = $state(false);
@@ -220,7 +222,7 @@
 		>
 			<div class:locked={$firmwareUpdating} title={$firmwareUpdating ? 'Locked while firmware updates' : undefined}><NavigationMenu /></div>
 		</aside>
-		<div class="flex-1 flex flex-col max-w-2xl">
+		<div class="flex-1 flex flex-col {widePage ? 'max-w-7xl' : 'max-w-2xl'}">
 			<div class="p-2 md:p-4 gap-4 flex lg:flex-row flex-col">
 				{#if isGettingService}
 					<div
@@ -311,7 +313,7 @@
 				{/if}
 			</div>
 
-			<div class="p-2 md:p-4 flex flex-col gap-4 max-w-2xl overflow-auto flex-1">
+			<div class="p-2 md:p-4 flex flex-col gap-4 {widePage ? 'max-w-7xl' : 'max-w-2xl'} overflow-auto flex-1">
 				{@render children?.()}
 			</div>
 		</div>

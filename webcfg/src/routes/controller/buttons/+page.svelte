@@ -34,6 +34,8 @@
 	} from '$lib/mapping/model';
 	import { cfg_cmd_get_tc_src, parseSource, pressedBits, controllerColumn, controllerTitle, type SourceState } from '$lib/mapping/source';
 	import { probeHotspots, stateFor, type Hotspots } from '$lib/mapping/hotspots';
+	import CtrlPad, { familyOf } from '$lib/mapping/CtrlPad.svelte';
+	import { destinationsOf } from '$lib/mapping/model';
 	import { ProgressRing } from '@skeletonlabs/skeleton-svelte';
 	import { IconDeviceFloppy, IconArrowBackUp, IconHandFinger, IconPlayerPlay, IconPlayerStop } from '@tabler/icons-svelte';
 
@@ -98,8 +100,32 @@
 	/* ---------- the controller on this input ---------- */
 	let src = $state<SourceState | undefined>(undefined);
 	let srcSupported = $state<boolean | undefined>(demo ? true : undefined);
+	/* Bluetooth controllers only (btnList also has columns for consoles, keyboard and mouse) */
+	const controllerOptions: [string, string][] = [
+		['PS4 / PS5', 'DualSense / DualShock 4'],
+		['PS3', 'DualShock 3'],
+		['Xbox One S / X|S', 'Xbox'],
+		['WiiU / SW 1/2 Pro', 'Switch Pro / Pro 2 / Wii U Pro'],
+		['Switch 2 GC', 'Switch 2 GameCube controller'],
+		['Switch 1/2 Joycon', 'Joy-Con'],
+		['Switch NES', 'Switch Online NES'],
+		['Switch SNES', 'Switch Online SNES'],
+		['Switch N64', 'Switch Online N64'],
+		['Switch MD / Genesis', 'Switch Online Genesis'],
+		['Wiimote', 'Wii Remote'],
+		['Wiimote + Nunchuck', 'Wii Remote + Nunchuk'],
+		['Wiimote + Classic', 'Wii Remote + Classic Controller'],
+		['Wiimote + Classic Pro', 'Wii Remote + Classic Controller Pro'],
+		['8bitdo SN30/SF30', '8BitDo SN30 / SF30'],
+		['8bitdo M30', '8BitDo M30'],
+		['Steam', 'Steam Controller'],
+		['Google Stadia', 'Stadia'],
+		['Exlene GameCube', 'Exlene GameCube']
+	];
 	const autoController = $derived(controllerColumn(src));
-	const controllerCol = $derived(controllerSel == 'auto' ? autoController ?? 'Default' : controllerSel);
+	const controllerCol = $derived(controllerSel == 'auto' ? autoController ?? 'Xbox One S / X|S' : controllerSel);
+	const controllerName = $derived(controllerOptions.find(([c]) => c == controllerCol)?.[1] ?? controllerCol);
+	const family = $derived(familyOf(controllerCol));
 	const controllerIdx = $derived(Math.max(0, labelName.indexOf(controllerCol)));
 
 	const genericNames = [
@@ -416,6 +442,102 @@
 		testToken++;
 	};
 
+	/* ---------- controller picture ---------- */
+	const ctrlHas = (bit: number) => (btnList[bit]?.[controllerIdx] ?? '') != '';
+	/* What a controller button does on the console */
+	const ctrlTag = (bit: number) => {
+		const dsts = destinationsOf(entries, input, bit).filter((d) => consoleBits.includes(d));
+		const isDefault = dsts.length == (consoleBits.includes(bit) ? 1 : 0) && (dsts.length == 0 || dsts[0] == bit);
+		if (!dsts.length) return isDefault ? undefined : { text: '—', changed: true };
+		if (bit < 8 && isDefault) return undefined; /* stick directions: only when changed */
+		return { text: names(dsts, tagLabel), changed: !isDefault };
+	};
+	/* Short console names for the tags on the controller picture */
+	const arrows: Record<string, string> = { up: '↑', down: '↓', left: '←', right: '→' };
+	const tagLabel = (bit: number) =>
+		consoleLabel(bit)
+			.replace(/^D-pad (up|down|left|right)$/i, (_, d) => 'D' + arrows[d.toLowerCase()])
+			.replace(/^Left stick (up|down|left|right)$/i, (_, d) => 'LS' + arrows[d.toLowerCase()])
+			.replace(/^Right stick (up|down|left|right)$/i, (_, d) => 'RS' + arrows[d.toLowerCase()]);
+	/* Switch 2 GameCube pad and the like: the GameCube picture, its click areas from the probe */
+	let ctrlHs = $state<Hotspots | undefined>(undefined);
+	$effect(() => {
+		if (family != 'gc') {
+			ctrlHs = undefined;
+			return;
+		}
+		const bits = Array.from({ length: 32 }, (_, b) => b).filter(ctrlHas);
+		let cancelled = false;
+		probeHotspots('gc', 'GameCube', false, bits).then((r) => {
+			if (!cancelled) ctrlHs = r;
+		});
+		return () => {
+			cancelled = true;
+		};
+	});
+	const ctrlVbW = $derived(Number(ctrlHs?.viewBox.split(/\s+/)[2] ?? 1000) || 1000);
+	const ctrlHotspots = $derived(
+		ctrlHs
+			? Array.from(ctrlHs.boxes.entries())
+					.flatMap(([bit, boxes]) => boxes.map((b) => ({ bit, ...b })))
+					.sort((a, b) => b.w * b.h - a.w * a.h)
+			: []
+	);
+	/* Controller buttons with no spot on the picture (Home, Capture, C...) */
+	const drawnCtrlBits = $derived(
+		family == 'gc' ? [...new Set(ctrlHotspots.map((h) => h.bit))] : Array.from({ length: 32 }, (_, b) => b)
+	);
+	const extraCtrlBits = $derived(controllerBits.filter((b) => ctrlHas(b) && !drawnCtrlBits.includes(b)));
+	/* Console buttons lit on the controller picture: the controller buttons doing the selected one */
+	const activeCtrl = $derived(selected != undefined ? sourcesOf(entries, input, groupOf(selected)) : []);
+
+	const ctrlPick = (bit: number) => {
+		if (selected != undefined) {
+			choose(bit);
+			return;
+		}
+		const dsts = destinationsOf(entries, input, bit).filter((d) => consoleBits.includes(d));
+		if (dsts.length) pick(dsts[0]);
+	};
+
+	/* ---------- drag a console button onto a controller button ---------- */
+	let drag = $state<{ bit: number; x0: number; y0: number; x: number; y: number; started: boolean } | undefined>(undefined);
+	let dropHover = $state<number | undefined>(undefined);
+	const ctrlBitAt = (x: number, y: number) => {
+		const el = document.elementFromPoint(x, y)?.closest('[data-ctrl-bit]');
+		return el ? Number(el.getAttribute('data-ctrl-bit')) : undefined;
+	};
+	const dragStart = (e: PointerEvent, bit: number) => {
+		if (e.button != 0) return;
+		e.preventDefault();
+		drag = { bit, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, started: false };
+	};
+	const dragMove = (e: PointerEvent) => {
+		if (!drag) return;
+		drag.x = e.clientX;
+		drag.y = e.clientY;
+		if (!drag.started && Math.hypot(drag.x - drag.x0, drag.y - drag.y0) > 6) {
+			drag.started = true;
+			stopTest();
+			stopListening();
+			pending = undefined;
+			selected = groupOf(drag.bit)[0];
+		}
+		if (drag.started) dropHover = ctrlBitAt(drag.x, drag.y);
+	};
+	const dragEnd = (e: PointerEvent) => {
+		if (!drag) return;
+		const d = drag;
+		drag = undefined;
+		dropHover = undefined;
+		if (d.started) {
+			const target = ctrlBitAt(e.clientX, e.clientY);
+			if (target != undefined) choose(target);
+		} else {
+			pick(d.bit);
+		}
+	};
+
 	const pick = (bit: number) => {
 		stopTest();
 		stopListening();
@@ -438,7 +560,7 @@
 	});
 </script>
 
-<svelte:window onkeydown={onKey} />
+<svelte:window onkeydown={onKey} onpointermove={dragMove} onpointerup={dragEnd} onpointercancel={() => { drag = undefined; dropHover = undefined; }} />
 
 <GameId bind:gameId bind:configType />
 
@@ -446,7 +568,7 @@
 	<div class="flex flex-col gap-1">
 		<h2 class="h3">Remap Buttons</h2>
 		<p class="text-sm opacity-75">
-			Click a button on the {consoleInfo.name} controller, then press the button on your controller that should do it.
+			Drag a button from the {consoleInfo.name} controller onto the button on your controller that should do it. Or click one, then the other.
 		</p>
 	</div>
 
@@ -460,11 +582,11 @@
 			</select>
 		</label>
 		<label class="label">
-			<span>Your controller</span>
+			<span>Controller</span>
 			<select class="select" bind:value={controllerSel}>
-				<option value="auto">Detect ({src?.connected ? controllerTitle(src) : 'not connected'})</option>
-				{#each labelName.slice(1) as name}
-					<option value={name}>{name}</option>
+				<option value="auto">{src?.connected ? `Connected: ${controllerTitle(src)}` : `Detect (not connected, showing ${controllerName})`}</option>
+				{#each controllerOptions as [column, name]}
+					<option value={column}>{name}</option>
 				{/each}
 			</select>
 		</label>
@@ -486,9 +608,57 @@
 	{:else if loading && !loaded}
 		<div class="flex items-center gap-3"><ProgressRing classes="w-6 h-6" value={null} /> Reading the mapping…</div>
 	{:else if loaded}
-		<div class="grid gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
-			<!-- Picture -->
+		<div class="flex flex-col gap-4">
+		<div class="grid gap-4 lg:grid-cols-2">
+			<!-- Your controller -->
 			<div class="card preset-tonal-surface p-4 flex flex-col items-center gap-3">
+				<div class="self-start font-bold">Your controller <span class="font-normal opacity-60">· {controllerName}</span></div>
+				{#if family == 'gc'}
+					<div class="relative w-full max-w-xl">
+						<PadView s={stateFor(activeCtrl.filter((b) => b < 32))} view="gc" column="GameCube" />
+						{#if ctrlHs}
+							<svg viewBox={ctrlHs.viewBox} class="absolute inset-0 w-full h-full" role="group" aria-label="Your controller">
+								{#each ctrlHotspots as h}
+									{@const tg = ctrlTag(h.bit)}
+									<g data-ctrl-bit={h.bit} class="cursor-pointer" role="button" tabindex="-1" aria-label={ctrlLabel(h.bit)} onclick={() => ctrlPick(h.bit)} onkeydown={(e) => e.key == 'Enter' && ctrlPick(h.bit)}>
+										<title>{ctrlLabel(h.bit)}{tg ? ` → ${tg.text}` : ''}</title>
+										<rect x={h.x - 6} y={h.y - 6} width={h.w + 12} height={h.h + 12} rx="12" fill={dropHover == h.bit ? '#3b82f655' : 'transparent'} stroke={dropHover == h.bit ? 'var(--color-primary-500)' : 'transparent'} stroke-width="6" vector-effect="non-scaling-stroke" />
+										{#if tg && h.bit >= 8}
+											{@const fs = ctrlVbW * 0.03}
+											{@const w = Math.max(fs * 2.2, tg.text.length * fs * 0.62 + fs)}
+											{@const ty = h.y + fs * 0.2 + (h.bit == 26 || h.bit == 30 ? fs * 1.8 : 0)}
+											{@const tx = h.x + h.w / 2 + (h.bit == 26 ? -w * 0.45 : h.bit == 30 ? w * 0.45 : 0)}
+											<g class="pointer-events-none">
+												<rect x={tx - w / 2} y={ty - fs * 0.85} width={w} height={fs * 1.5} rx={fs * 0.75} class={tg.changed ? 'fill-warning-600' : 'fill-primary-500'} />
+												<text x={tx} y={ty + fs * 0.25} text-anchor="middle" font-size={fs} font-weight="700" fill="white">{tg.text}</text>
+											</g>
+										{/if}
+									</g>
+								{/each}
+							</svg>
+						{/if}
+					</div>
+				{:else}
+					<div class="w-full max-w-xl">
+						<CtrlPad {family} has={ctrlHas} label={ctrlLabel} tag={ctrlTag} active={activeCtrl} {dropHover} onpick={ctrlPick} />
+					</div>
+				{/if}
+				{#if extraCtrlBits.length}
+					<div class="flex flex-wrap justify-center gap-1">
+						{#each extraCtrlBits as b}
+							{@const tg = ctrlTag(b)}
+							<button type="button" data-ctrl-bit={b} class="chip {dropHover == b ? 'preset-filled-primary-500' : activeCtrl.includes(b) ? 'preset-tonal-tertiary' : 'preset-outlined-surface-500'}" onclick={() => ctrlPick(b)}>
+								{ctrlLabel(b)}{tg ? ` → ${tg.text}` : ''}
+							</button>
+						{/each}
+					</div>
+				{/if}
+				<p class="text-xs opacity-60 text-center">Tags show what each button does on the {consoleInfo.name}. Orange tags are your changes.</p>
+			</div>
+
+			<!-- Console controller -->
+			<div class="card preset-tonal-surface p-4 flex flex-col items-center gap-3">
+				<div class="self-start font-bold">{consoleInfo.name} controller <span class="font-normal opacity-60">· drag from here</span></div>
 				<div class="relative w-full max-w-xl">
 					<PadView s={shown} view={consoleInfo.view} column={consoleInfo.column} sixButton={!!consoleInfo.six} />
 					{#if hs && !testing}
@@ -509,7 +679,8 @@
 									role="button"
 									tabindex="-1"
 									aria-label={consoleLabel(h.bit)}
-									onclick={() => pick(h.bit)}
+									onpointerdown={(e) => dragStart(e, h.bit)}
+									style="touch-action: none"
 									onkeydown={(e) => e.key == 'Enter' && pick(h.bit)}
 									onpointerenter={() => (hovered = h.bit)}
 									onpointerleave={() => (hovered = hovered == h.bit ? undefined : hovered)}
@@ -528,7 +699,8 @@
 						<button
 							type="button"
 							class="chip {selected == bit ? 'preset-filled-primary-500' : changed ? 'preset-tonal-tertiary' : 'preset-outlined-surface-500'}"
-							onclick={() => pick(bit)}
+							onpointerdown={(e) => dragStart(e, bit)}
+							style="touch-action: none"
 							onpointerenter={() => (hovered = bit)}
 							onpointerleave={() => (hovered = hovered == bit ? undefined : hovered)}
 						>
@@ -555,7 +727,9 @@
 				</div>
 			</div>
 
-			<!-- Panel -->
+		</div>
+		<!-- Panel -->
+		<div class="grid gap-4 lg:grid-cols-2 items-start">
 			<div class="flex flex-col gap-4">
 				{#if selected != undefined}
 					<div class="card preset-outlined-primary-500 p-4 flex flex-col gap-3">
@@ -569,6 +743,9 @@
 						<div>
 							Done by <strong>{names(currentSources, ctrlLabel)}</strong> on your controller
 						</div>
+						{#if !pending && !listening}
+							<p class="text-sm opacity-75">Click the button on your controller picture that should do {consoleLabel(selected)}, drag it there, or press it on the controller.</p>
+						{/if}
 
 						{#if pending}
 							<div class="card preset-tonal-tertiary p-3 flex flex-col gap-2 text-sm">
@@ -686,6 +863,13 @@
 					</div>
 				{/if}
 
+				{#if selected == undefined}
+					<div class="card preset-tonal-surface p-4 text-sm opacity-75">
+						Drag a {consoleInfo.name} button onto your controller, or click a button on either picture to see and change what it does.
+					</div>
+				{/if}
+			</div>
+			<div class="flex flex-col gap-4">
 				<div class="card preset-tonal-surface p-4 flex flex-col gap-2">
 					<div class="flex justify-between items-center">
 						<div class="font-bold">Your changes{changeList.length ? ` (${changeList.length})` : ''}</div>
@@ -729,5 +913,12 @@
 				</p>
 			</div>
 		</div>
+		</div>
 	{/if}
 </div>
+
+{#if drag?.started}
+	<div class="fixed z-50 pointer-events-none chip preset-filled-primary-500 shadow-lg" style="left: {drag.x + 12}px; top: {drag.y + 12}px">
+		{consoleLabel(drag.bit)}{dropHover != undefined ? ` → ${ctrlLabel(dropHover)}` : ''}
+	</div>
+{/if}
